@@ -21,7 +21,7 @@
 <div id="barra" class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
 </header>
 <form id="filtros" role="search">
-<input id="buscar" type="search" placeholder="Buscar acción" aria-label="Buscar acción" autocomplete="off">
+<input id="buscar" type="search" placeholder="Buscar acción" aria-label="Buscar acción" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
 <button id="grupos" type="button" aria-pressed="false">{{por_sector}} por sector</button>
 <select id="sector" aria-label="Sector"><option value="">Todo sector</option>{{sectores}}</select>
 <select id="orden" aria-label="Orden"><option value="alza">Mayores alzas</option><option value="baja">Mayores bajas</option><option value="az">Ticker A-Z</option></select>

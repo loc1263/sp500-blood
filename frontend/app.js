@@ -89,6 +89,6 @@ elegir(h.get('p'));
 periodo.addEventListener('click', e => { if (e.target.dataset.p) elegir(e.target.dataset.p); });
 grupos.addEventListener('click', () => { agrupado = !agrupado; aplicar(); });
 $('filtros').addEventListener('input', aplicar);
-$('filtros').addEventListener('submit', e => e.preventDefault());
+$('filtros').addEventListener('submit', e => { e.preventDefault(); buscar.blur(); });
 hora.textContent = new Date(hora.dataset.t * 1000).toLocaleString(CONFIG.formato_fecha, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 setInterval(() => { if (document.visibilityState === 'visible') location.reload(); }, CONFIG.recarga_min * 60 * 1000);

@@ -4,6 +4,8 @@
 
 body {
   margin: 0;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   background: var(--fondo);
   color: var(--texto);
   font: 16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -160,6 +162,22 @@ ul {
   list-style: none;
 }
 
+/* En telefonos los filtros usan dos filas; al bajar solo queda fija la segunda. */
+@media (max-width: 599px) {
+  form {
+    top: -56px;
+  }
+
+  form:has(#buscar:focus, #grupos:focus-visible) {
+    top: 0;
+  }
+
+  input,
+  select {
+    padding: 0 8px;
+  }
+}
+
 /* Columnas que dividen a 4 (pagina.por_sector), para no dejar filas incompletas. */
 #sectores ul {
   grid-template-columns: minmax(0,1fr);
@@ -199,21 +217,19 @@ h2 {
 
 li {
   display: grid;
-  grid-template-columns: minmax(0,1fr) 116px 92px;
+  grid-template-columns: minmax(0,1fr) clamp(72px,30%,116px) 84px;
   align-items: center;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 12px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 82px;
   border: 1px solid var(--borde);
   border-radius: 10px;
   background: var(--panel);
 }
 
-.n b,
-.n span {
+.n b {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .n b {
@@ -221,6 +237,12 @@ li {
 }
 
 .n span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
   color: var(--texto-suave);
   font-size: 14px;
 }
