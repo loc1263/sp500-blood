@@ -10,8 +10,8 @@ pub struct Config {
     pub lista: str
     pub precios: Precios
     pub red: sp500.http.Red
-    pub hoy: Hoy
-    pub semana: Semana
+    pub periodos: Vec<Periodo>
+    pub sesion: Sesion
     pub grafico: Grafico
     pub pagina: Pagina
     pub colores: Map<str, str>
@@ -26,17 +26,19 @@ pub struct Precios {
     pub minimo_pct: u64
 }
 
+/// Con `dias` en 0 es la ultima sesion; si no, los ultimos `dias` corridos.
 @derive(std.Json)
-pub struct Hoy {
+pub struct Periodo {
+    pub id: str
+    pub nombre: str
+    pub referencia: str
+    pub dias: i64
     pub rango: str
     pub intervalo: str
 }
 
 @derive(std.Json)
-pub struct Semana {
-    pub dias: i64
-    pub rango: str
-    pub intervalo: str
+pub struct Sesion {
     pub apertura_min: i64
     pub duracion_min: i64
 }
@@ -76,8 +78,13 @@ pub fn validar(c: Config) fails { ConfigInvalida } {
     exigir(c.red.intentos >= 1 && c.red.intentos <= 10, "red.intentos debe estar entre 1 y 10")?
     exigir(c.red.espera_s >= 0 && c.red.espera_s <= 60, "red.espera_s debe estar entre 0 y 60")?
     exigir(c.red.conexion_max_s >= 1 && c.red.peticion_max_s >= 1 && c.red.peticion_max_s <= 600, "los tiempos maximos de red deben estar entre 1 y 600")?
-    exigir(c.semana.dias >= 1, "semana.dias debe ser al menos 1")?
-    exigir(c.semana.apertura_min >= 0 && c.semana.duracion_min >= 1, "semana.apertura_min y semana.duracion_min no son validos")?
+    exigir(!c.periodos.is_empty() && c.periodos[0].dias == 0, "el primer periodo debe ser la sesion (dias: 0)")?
+    let ids: Vec<str> = []
+    for p in c.periodos {
+        exigir(p.dias >= 0 && !p.id.is_empty() && !ids.contains(p.id), "periodos: cada uno necesita un id distinto y dias desde 0")?
+        ids.push(p.id.clone())
+    }
+    exigir(c.sesion.apertura_min >= 0 && c.sesion.duracion_min >= 1, "sesion.apertura_min y sesion.duracion_min no son validos")?
     let g = c.grafico
     exigir(g.margen >= 0.0 && g.radio >= 0.0 && g.ancho > 2.0 * g.margen && g.alto > 2.0 * g.margen, "grafico: el margen no cabe en el ancho o el alto")?
     exigir(c.pagina.por_sector >= 1 && c.pagina.recarga_min >= 1, "pagina.por_sector y pagina.recarga_min deben ser al menos 1")?
@@ -87,7 +94,7 @@ priv fn exigir(ok: bool, detalle: str) fails { ConfigInvalida } {
     if !ok { fail ConfigInvalida { detalle: detalle.clone() } }
 }
 
-pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"hoy":{"rango":"1d","intervalo":"5m"},"semana":{"dias":7,"rango":"5d","intervalo":"30m","apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"fondo":"negro"},"sectores":{"Energy":"Energía"}}"#
+pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"periodos":[{"id":"hoy","nombre":"Hoy","referencia":"ayer","dias":0,"rango":"1d","intervalo":"5m"},{"id":"7d","nombre":"7 días","referencia":"hace 7","dias":7,"rango":"5d","intervalo":"30m"}],"sesion":{"apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"fondo":"negro"},"sectores":{"Energy":"Energía"}}"#
 
 test "lee la configuracion y rechaza valores invalidos" {
     let c = leer(EJEMPLO)?
@@ -95,4 +102,6 @@ test "lee la configuracion y rechaza valores invalidos" {
     assert c.grafico.ancho == 200.0
     assert (try leer("{}")).is_err()
     assert (try leer(EJEMPLO.replace("\"por_lote\":20", "\"por_lote\":0"))).is_err()
+    assert (try leer(EJEMPLO.replace("\"id\":\"7d\"", "\"id\":\"hoy\""))).is_err()
+    assert (try leer(EJEMPLO.replace("\"dias\":0", "\"dias\":1"))).is_err()
 }

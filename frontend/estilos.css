@@ -36,17 +36,8 @@ footer p {
   color: var(--texto-suave);
 }
 
-.w,
-.semana .d {
+[hidden] {
   display: none !important;
-}
-
-.semana .w {
-  display: revert !important;
-}
-
-.semana .p .w {
-  display: inline-block !important;
 }
 
 .cabeza {
@@ -215,11 +206,6 @@ li {
   border: 1px solid var(--borde);
   border-radius: 10px;
   background: var(--panel);
-}
-
-ul[hidden],
-li[hidden] {
-  display: none;
 }
 
 .n b,

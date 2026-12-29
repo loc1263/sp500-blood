@@ -15,14 +15,25 @@
     "peticion_max_s": 40,
     "agente": "Mozilla/5.0"
   },
-  "hoy": {
-    "rango": "1d",
-    "intervalo": "5m"
-  },
-  "semana": {
-    "dias": 7,
-    "rango": "5d",
-    "intervalo": "30m",
+  "periodos": [
+    {
+      "id": "hoy",
+      "nombre": "Hoy",
+      "referencia": "el cierre anterior",
+      "dias": 0,
+      "rango": "1d",
+      "intervalo": "5m"
+    },
+    {
+      "id": "7d",
+      "nombre": "7 días",
+      "referencia": "el cierre de hace 7 días",
+      "dias": 7,
+      "rango": "5d",
+      "intervalo": "30m"
+    }
+  ],
+  "sesion": {
     "apertura_min": 570,
     "duracion_min": 390
   },

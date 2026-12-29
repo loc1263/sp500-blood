@@ -1,0 +1,163 @@
+/// Arma la pagina HTML a partir de la plantilla y las tarjetas.
+/// Autor: Luis Oyanader C + Claude
+/// Fecha: 2026-12-29
+namespace sp500.pagina
+
+/// `tramos` sigue el orden de los periodos; el primero siempre tiene datos.
+pub struct Tarjeta {
+    pub nombre: str
+    pub sector: str
+    pub sesion: sp500.yahoo.Tramo
+    pub tramos: Vec<Option<sp500.yahoo.Tramo>>
+}
+
+/// Une plantilla, estilos y codigo de la carpeta `frontend` con los datos en un solo HTML.
+pub fn armar(cfg: sp500.configuracion.Config, tarjetas: Vec<Tarjeta>, faltan: Vec<str>, ahora: i64) -> str needs { std.sys.Fs } fails { sp500.Fatal, std.sys.IoError } {
+    let suben: u64 = 0
+    let bajan: u64 = 0
+    let nombres: Vec<str> = []
+    let fecha = tarjetas[0].sesion.fecha
+    for t in tarjetas {
+        let s0 = signo(sp500.yahoo.cambio_de(t.sesion))
+        if s0 > 0 { suben += 1 }
+        if s0 < 0 { bajan += 1 }
+        if t.sesion.fecha > fecha { fecha = t.sesion.fecha }
+        let s = sector_es(t.sector, cfg)
+        if !nombres.contains(s) { nombres.push(s) }
+    }
+    nombres.sort()
+    let sectores = ""
+    for s in nombres { sectores.push("<option>${escapar(s)}</option>") }
+    let lista = ""
+    for t in tarjetas { lista.push(tarjeta(t, cfg)) }
+    let aviso = if faltan.is_empty() { "" } else { "<p>Sin datos en esta actualización: ${std.text.join(faltan, ", ")}.</p>\n" }
+    let f = std.time.format_date(fecha)
+    let hora = std.time.utc(std.time.Timestamp { ns: ahora * 1_000_000_000 }).time
+
+    let botones = ""
+    let referencias = ""
+    for i in 0..cfg.periodos.len() {
+        let p = cfg.periodos[i]
+        botones.push("<button type=\"button\" data-p=\"${escapar(p.id)}\" aria-pressed=\"${i == 0}\">${escapar(p.nombre)}</button>")
+        referencias.push("<span ${atributos(i)}>${escapar(p.referencia)}</span>")
+    }
+    let colores = ":root {\n"
+    for (nombre, valor) in cfg.colores.entries() { colores.push("  --$nombre: $valor;\n") }
+    colores.push("}")
+
+    let html = leer_texto(cfg.frontend, "plantilla.html")?
+    html = poner(html, "estilos", leer_texto(cfg.frontend, "estilos.css")?)?
+    html = poner(html, "app", leer_texto(cfg.frontend, "app.js")?)?
+    html = poner(html, "colores", colores)?
+    html = poner(html, "config", std.json.encode(cfg.pagina).replace("<", "\\u003c"))?
+    html = poner(html, "por_sector", "${cfg.pagina.por_sector}")?
+    html = poner(html, "periodos", botones)?
+    html = poner(html, "referencias", referencias)?
+    html = poner(html, "sesion", "${f[8..]}-${f[5..7]}-${f[..4]}")?
+    html = poner(html, "segundos", "$ahora")?
+    html = poner(html, "hora", "${dos(hora.hour.to_u64())}:${dos(hora.minute.to_u64())}")?
+    html = poner(html, "suben", "$suben")?
+    html = poner(html, "bajan", "$bajan")?
+    html = poner(html, "iguales", "${tarjetas.len() - suben - bajan}")?
+    html = poner(html, "sectores", sectores)?
+    html = poner(html, "faltan", aviso)?
+    poner(html, "tarjetas", lista)?
+}
+
+/// Marca de periodo de un elemento; solo el primero parte visible.
+priv fn atributos(i: u64) -> str {
+    if i == 0 { "data-k=\"0\"" } else { "data-k=\"$i\" hidden" }
+}
+
+priv fn tarjeta(t: Tarjeta, cfg: sp500.configuracion.Config) -> str {
+    // Yahoo escribe BRK-B; en la bolsa es BRK.B.
+    let ticker = t.sesion.ticker.replace("-", ".")
+    let cambios: Vec<str> = []
+    let graficos = ""
+    let etiquetas = ""
+    for i in 0..t.tramos.len() {
+        let a = atributos(i)
+        if t.tramos[i] is .Some(tramo) {
+            let cambio = sp500.yahoo.cambio_de(tramo)
+            cambios.push(std.text.fmt_f64_fixed(cambio, 4))
+            graficos.push(sp500.grafico.svg(tramo, a, cfg.grafico))
+            etiquetas.push("<span $a class=\"${clase(cambio)}\">${porcentaje(cambio)}</span>")
+        } else {
+            cambios.push("")
+            graficos.push("<span $a></span>")
+            etiquetas.push("<span $a class=\"igual\">s/d</span>")
+        }
+    }
+    let s = "<li data-s=\"${escapar(sector_es(t.sector, cfg))}\" data-c=\"${std.text.join(cambios, ",")}\"><div class=\"n\"><b>$ticker</b><span>${escapar(t.nombre)}</span></div>"
+    s.push(graficos)
+    s.push("<div class=\"p\"><b>${dinero(t.sesion.precio)}</b>$etiquetas</div></li>\n")
+    s
+}
+
+priv fn clase(cambio: f64) -> str {
+    let s = signo(cambio)
+    if s > 0 { "sube" } else if s < 0 { "baja" } else { "igual" }
+}
+
+/// `1234.5` pasa a `1,234.50`, como en la bolsa de Nueva York.
+priv fn dinero(x: f64) -> str {
+    let s = std.text.fmt_f64_fixed(x, 2)
+    let enteros = s.len() - 3
+    let out = ""
+    for i in 0..enteros {
+        if i > 0 && (enteros - i) % 3 == 0 { out.push(",") }
+        out.push(s[i..i + 1])
+    }
+    out.push(s[enteros..])
+    out
+}
+
+/// Signo del cambio ya redondeado: 1, -1 o 0.
+priv fn signo(cambio: f64) -> i64 {
+    if cambio >= 0.005 { 1 } else if cambio <= -0.005 { -1 } else { 0 }
+}
+
+priv fn porcentaje(cambio: f64) -> str {
+    let s = signo(cambio)
+    if s == 0 { return "0.00%" }
+    "${if s > 0 { "+" } else { "" }}${std.text.fmt_f64_fixed(cambio, 2)}%"
+}
+
+priv fn escapar(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+/// Un sector sin traduccion conserva su nombre original.
+priv fn sector_es(s: str, cfg: sp500.configuracion.Config) -> str {
+    if cfg.sectores.lookup(s) is .Some(n) { n.clone() } else { s.clone() }
+}
+
+/// Reemplaza la marca `{{nombre}}`. Falla si la plantilla no la tiene.
+priv fn poner(html: str, nombre: str, valor: str) -> str fails { sp500.Fatal } {
+    let marca = "{{$nombre}}"
+    if !html.contains(marca) { fail sp500.Fatal { detalle: "falta la marca $marca en plantilla.html" } }
+    html.replace(marca, valor)
+}
+
+priv fn leer_texto(carpeta: str, archivo: str) -> str needs { std.sys.Fs } fails { sp500.Fatal, std.sys.IoError } {
+    std.sys.Fs.read_text(std.path.join(carpeta, archivo)) catch {
+        std.Malformed { .. } => fail sp500.Fatal { detalle: "$archivo no es UTF-8" }
+        _ => ?
+    }
+}
+
+priv fn dos(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+test "formatea precios y cambios" {
+    assert dinero(1074.72) == "1,074.72"
+    assert dinero(999.999) == "1,000.00"
+    assert dinero(12.3) == "12.30"
+    assert porcentaje(0.217) == "+0.22%"
+    assert porcentaje(-0.27) == "-0.27%"
+    assert porcentaje(-0.001) == "0.00%"
+}
+
+test "exige todas las marcas de la plantilla" {
+    assert poner("a {{x}}", "x", "b")? == "a b"
+    assert (try poner("a", "x", "b")).is_err()
+}

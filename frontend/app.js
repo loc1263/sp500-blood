@@ -3,12 +3,15 @@ const $ = id => document.getElementById(id);
 const lista = $('tarjetas'), buscar = $('buscar'), sector = $('sector'), orden = $('orden'), hora = $('hora'), grupos = $('grupos'), sectores = $('sectores'), periodo = $('periodo');
 const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const cartas = [...lista.children].map(el => ({
-  el, s: el.dataset.s, d: +el.dataset.c, w: 'w' in el.dataset ? +el.dataset.w : null, t: el.querySelector('b').textContent, b: plano(el.querySelector('.n').innerHTML.replace(/<[^>]+>/g, ' '))
+  el, s: el.dataset.s, c: el.dataset.c.split(',').map(v => v ? +v : null),
+  clases: [...el.querySelectorAll('.p [data-k]')].map(e => e.className), t: el.querySelector('b').textContent, b: plano(el.querySelector('.n').innerHTML.replace(/<[^>]+>/g, ' '))
 }));
+const porPeriodo = document.querySelectorAll('[data-k]');
+const ids = [...periodo.children].map(b => b.dataset.p);
 // Las acciones sin dato del periodo van al final.
-const falta = c => c[dias] === null;
-const orden_por = { alza: (a, b) => falta(a) - falta(b) || b[dias] - a[dias], baja: (a, b) => falta(a) - falta(b) || a[dias] - b[dias], az: (a, b) => a.t < b.t ? -1 : 1 };
-let actual = 'alza', agrupado = false, colocado = false, dias = 'd', ordenado = 'd';
+const falta = c => c.c[k] === null;
+const orden_por = { alza: (a, b) => falta(a) - falta(b) || b.c[k] - a.c[k], baja: (a, b) => falta(a) - falta(b) || a.c[k] - b.c[k], az: (a, b) => a.t < b.t ? -1 : 1 };
+let actual = 'alza', agrupado = false, colocado = false, k = 0, ordenado = 0;
 const secciones = new Map([...sector.options].slice(1).map(({ value: s }) => {
   const el = document.createElement('section'), titulo = document.createElement('div'), h2 = document.createElement('h2');
   const todas = document.createElement('button'), ul = document.createElement('ul');
@@ -31,25 +34,25 @@ const secciones = new Map([...sector.options].slice(1).map(({ value: s }) => {
 }));
 function contar() {
   const n = { sube: 0, baja: 0, igual: 0 };
-  for (const c of cartas) if (!falta(c)) n[c.el.querySelector(`.p .${dias}`).classList[1]]++;
+  for (const c of cartas) if (!falta(c)) n[c.clases[k]]++;
   [['suben', n.sube], ['bajan', n.baja], ['iguales', n.igual]].forEach(([id, v], i) => {
     $(id).textContent = v;
     $('barra').children[i].style.flexGrow = v;
   });
 }
-function elegir(p) {
-  dias = p;
-  document.body.classList.toggle('semana', p === 'w');
-  for (const b of periodo.children) b.setAttribute('aria-pressed', b.dataset.p === p);
+function elegir(id) {
+  k = Math.max(0, ids.indexOf(id));
+  for (const e of porPeriodo) e.toggleAttribute('hidden', +e.dataset.k !== k);
+  for (const b of periodo.children) b.setAttribute('aria-pressed', b.dataset.p === ids[k]);
   contar();
   aplicar();
 }
 function aplicar() {
   const q = plano(buscar.value.trim());
-  if (orden.value !== actual || agrupado !== colocado || dias !== ordenado) {
+  if (orden.value !== actual || agrupado !== colocado || k !== ordenado) {
     actual = orden.value;
     colocado = agrupado;
-    ordenado = dias;
+    ordenado = k;
     cartas.sort(orden_por[actual]);
     for (const c of cartas) (agrupado ? secciones.get(c.s).ul : lista).append(c.el);
   }
@@ -72,7 +75,7 @@ function aplicar() {
   if (sector.value) h.set('s', sector.value);
   if (actual !== 'alza') h.set('o', actual);
   if (agrupado) h.set('v', 'sector');
-  if (dias === 'w') h.set('p', 'largo');
+  if (k) h.set('p', ids[k]);
   history.replaceState(null, '', '#' + h);
 }
 // Los filtros viven en la URL: sobreviven a la recarga automatica.
@@ -82,7 +85,7 @@ sector.value = h.get('s') || '';
 if (sector.selectedIndex < 0) sector.value = '';
 orden.value = h.get('o') in orden_por ? h.get('o') : 'alza';
 agrupado = h.get('v') === 'sector';
-elegir(h.get('p') === 'largo' ? 'w' : 'd');
+elegir(h.get('p'));
 periodo.addEventListener('click', e => { if (e.target.dataset.p) elegir(e.target.dataset.p); });
 grupos.addEventListener('click', () => { agrupado = !agrupado; aplicar(); });
 $('filtros').addEventListener('input', aplicar);

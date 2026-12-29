@@ -1,0 +1,99 @@
+/// Dibuja el grafico SVG de un tramo de precios.
+/// Autor: Luis Oyanader C + Claude
+/// Fecha: 2026-12-29
+namespace sp500.grafico
+
+/// Trazos sobre y bajo el cierre previo, ya cortados en cada cruce.
+priv struct Trazos {
+    linea: str = ""
+    area: str = ""
+    dentro: bool = false
+}
+
+/// Verde sobre el cierre previo y rojo debajo. `atributos` se agrega a la etiqueta `svg`.
+pub fn svg(d: sp500.yahoo.Tramo, atributos: str, g: sp500.configuracion.Grafico) -> str {
+    let menor = d.previo
+    let mayor = d.previo
+    for p in d.puntos {
+        menor = std.num.min(menor, p.precio)
+        mayor = std.num.max(mayor, p.precio)
+    }
+    let rango = if mayor > menor { mayor - menor } else { 1.0 }
+    let base = if mayor > menor { y_de(d.previo, mayor, rango, g) } else { g.alto / 2.0 }
+    let sube = Trazos {}
+    let baja = Trazos {}
+    let n = d.puntos.len()
+    let x0 = 0.0
+    let y0 = base
+    for i in 0..n {
+        let x = g.margen + d.puntos[i].x * (g.ancho - 2.0 * g.margen)
+        let y = if mayor > menor { y_de(d.puntos[i].precio, mayor, rango, g) } else { base }
+        if i > 0 && (y0 - base) * (y - base) < 0.0 {
+            let xc = x0 + (x - x0) * (base - y0) / (y - y0)
+            if y0 < base { cerrar(mut sube, xc, base) } else { cerrar(mut baja, xc, base) }
+            if y < base { abrir(mut sube, xc, base, base) } else { abrir(mut baja, xc, base, base) }
+        }
+        // Un punto sobre la linea continua el trazo abierto; si no hay, abre el verde.
+        let arriba = y < base || (y == base && !baja.dentro)
+        if arriba {
+            if baja.dentro { cerrar(mut baja, x0, base) }
+            if sube.dentro { seguir(mut sube, x, y) } else { abrir(mut sube, if i > 0 { x0 } else { x }, if i > 0 { y0 } else { y }, base); if i > 0 { seguir(mut sube, x, y) } }
+        } else {
+            if sube.dentro { cerrar(mut sube, x0, base) }
+            if baja.dentro { seguir(mut baja, x, y) } else { abrir(mut baja, if i > 0 { x0 } else { x }, if i > 0 { y0 } else { y }, base); if i > 0 { seguir(mut baja, x, y) } }
+        }
+        x0 = x
+        y0 = y
+    }
+    if sube.dentro { terminar(mut sube, x0, base) }
+    if baja.dentro { terminar(mut baja, x0, base) }
+    let b = num(base)
+    let s = "<svg $atributos viewBox=\"0 0 ${g.ancho} ${g.alto}\" aria-hidden=\"true\"><path class=\"r\" d=\"M${num(g.margen)} ${b}H${num(g.ancho - g.margen)}\"/>"
+    if !sube.linea.is_empty() { s.push("<path class=\"va\" d=\"${sube.area}\"/><path class=\"vl\" d=\"${sube.linea}\"/>") }
+    if !baja.linea.is_empty() { s.push("<path class=\"ra\" d=\"${baja.area}\"/><path class=\"rl\" d=\"${baja.linea}\"/>") }
+    let punto = if d.precio >= d.previo { "vp" } else { "rp" }
+    s.push("<circle class=\"$punto\" cx=\"${num(x0)}\" cy=\"${num(y0)}\" r=\"${g.radio}\"/></svg>")
+    s
+}
+
+priv fn y_de(precio: f64, mayor: f64, rango: f64, g: sp500.configuracion.Grafico) -> f64 {
+    g.margen + (mayor - precio) / rango * (g.alto - 2.0 * g.margen)
+}
+
+priv fn num(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
+
+priv fn abrir(mut t: Trazos, x: f64, y: f64, base: f64) {
+    t.linea.push("M${num(x)} ${num(y)}")
+    t.area.push("M${num(x)} ${num(base)}L${num(x)} ${num(y)}")
+    t.dentro = true
+}
+
+priv fn seguir(mut t: Trazos, x: f64, y: f64) {
+    t.linea.push("L${num(x)} ${num(y)}")
+    t.area.push("L${num(x)} ${num(y)}")
+}
+
+/// Lleva el trazo hasta la linea de referencia y lo termina.
+priv fn cerrar(mut t: Trazos, x: f64, base: f64) {
+    seguir(mut t, x, base)
+    t.area.push("Z")
+    t.dentro = false
+}
+
+priv fn terminar(mut t: Trazos, x: f64, base: f64) {
+    t.area.push("L${num(x)} ${num(base)}Z")
+    t.dentro = false
+}
+
+test "corta el grafico en el cierre previo" {
+    let d = sp500.yahoo.Tramo { ticker: "A", precio: 110.0, previo: 100.0, fecha: sp500.yahoo.fecha_de(0), puntos: [sp500.yahoo.Punto { x: 0.0, precio: 90.0 }, sp500.yahoo.Punto { x: 1.0, precio: 110.0 }] }
+    let g = svg(d, "", sp500.configuracion.leer(sp500.configuracion.EJEMPLO)?.grafico)
+    assert g.contains("class=\"rl\" d=\"M5.0 59.0L100.0 32.0\"")
+    assert g.contains("class=\"vl\" d=\"M100.0 32.0L195.0 5.0\"")
+    assert g.contains("class=\"vp\" cx=\"195.0\" cy=\"5.0\"")
+}
+
+test "un precio plano dibuja una linea al centro" {
+    let d = sp500.yahoo.Tramo { ticker: "A", precio: 5.0, previo: 5.0, fecha: sp500.yahoo.fecha_de(0), puntos: [sp500.yahoo.Punto { x: 0.0, precio: 5.0 }, sp500.yahoo.Punto { x: 0.5, precio: 5.0 }] }
+    assert svg(d, "", sp500.configuracion.leer(sp500.configuracion.EJEMPLO)?.grafico).contains("d=\"M5.0 32.0L100.0 32.0\"")
+}

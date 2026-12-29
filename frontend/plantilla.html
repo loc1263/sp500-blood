@@ -15,7 +15,7 @@
 <svg width="0" height="0" style="position:absolute;width:0" aria-hidden="true"><defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-alza)" stop-opacity=".55"/><stop offset="1" style="stop-color:var(--linea-alza)" stop-opacity=".12"/></linearGradient><linearGradient id="j" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-baja)" stop-opacity=".12"/><stop offset="1" style="stop-color:var(--linea-baja)" stop-opacity=".55"/></linearGradient></defs></svg>
 <header>
 <div class="cabeza"><h1>S&amp;P 500</h1>
-<div id="periodo" role="group" aria-label="Período"><button type="button" data-p="d" aria-pressed="true">Hoy</button><button type="button" data-p="w" aria-pressed="false">{{dias}} días</button></div></div>
+<div id="periodo" role="group" aria-label="Período">{{periodos}}</div></div>
 <p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.</p>
 <p class="cuenta"><span class="sube"><b id="suben">{{suben}}</b> suben</span> <span class="baja"><b id="bajan">{{bajan}}</b> bajan</span> <span><b id="iguales">{{iguales}}</b> sin cambio</span></p>
 <div id="barra" class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
@@ -31,7 +31,7 @@
 <div id="sectores" hidden></div>
 <p id="vacio" hidden>Ninguna acción coincide con la búsqueda.</p>
 <footer>
-<p>Precios en dólares, de Yahoo Finance. La línea punteada marca <span class="d">el cierre anterior</span><span class="w">el cierre de hace {{dias}} días</span>.</p>
+<p>Precios en dólares, de Yahoo Finance. La línea punteada marca {{referencias}}.</p>
 {{faltan}}</footer>
 <script>
 {{app}}</script>

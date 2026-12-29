@@ -1,0 +1,235 @@
+/// Descarga y lee los precios de Yahoo Finance.
+/// Autor: Luis Oyanader C + Claude
+/// Fecha: 2026-12-29
+namespace sp500.yahoo
+
+/// Precios de una accion en un periodo. `x` avanza de 0 (inicio) a 1 (fin).
+pub struct Tramo {
+    pub ticker: str
+    pub precio: f64
+    pub previo: f64
+    pub fecha: std.time.Date
+    pub puntos: Vec<Punto>
+}
+
+@derive(Copy)
+pub struct Punto {
+    pub x: f64
+    pub precio: f64
+}
+
+/// `periodos` sigue el orden de la configuracion; un periodo que falla queda vacio.
+pub struct Lote {
+    pub periodos: Vec<Vec<Tramo>>
+    pub errores: Vec<str>
+}
+
+priv struct Serie {
+    ticker: str
+    previo: f64
+    desfase: i64
+    tiempos: Vec<i64>
+    precios: Vec<f64>
+}
+
+priv const DIA_S: i64 = 86_400
+/// Intervalo de los cierres oficiales, que dan la base de cada periodo.
+priv const DIARIO: str = "1d"
+priv const JSON_MALO: str = "JSON inesperado de Yahoo"
+/// Dias sin bolsa que puede haber entre la fecha base y la primera sesion descargada.
+priv const HUECO_MAX: i64 = 5
+
+pub fn cambio_de(d: Tramo) -> f64 { (d.precio / d.previo - 1.0) * 100.0 }
+
+/// Iguala el ultimo precio de un periodo al de la sesion: se bajan en momentos distintos.
+pub fn con_precio(d: Tramo, precio: f64) -> Tramo {
+    let s = d.clone()
+    let ultimo = s.puntos.len() - 1
+    s.precio = precio
+    s.puntos[ultimo].precio = precio
+    s
+}
+
+pub fn bajar_lote(tickers: Vec<str>, cfg: sp500.configuracion.Config) -> Lote needs { sp500.http.Http, std.sys.Clock } {
+    let lote = Lote { periodos: [], errores: [] }
+    for p in cfg.periodos {
+        let r: Result<Vec<Tramo>, sp500.Fatal> = try bajar_periodo(tickers, p, cfg)
+        match r {
+            .Ok(tramos) => lote.periodos.push(tramos.clone()),
+            .Err(e) => {
+                lote.periodos.push([])
+                lote.errores.push("${p.nombre}: ${e.detalle}")
+            }
+        }
+    }
+    lote
+}
+
+priv fn bajar_periodo(tickers: Vec<str>, p: sp500.configuracion.Periodo, cfg: sp500.configuracion.Config) -> Vec<Tramo> needs { sp500.http.Http, std.sys.Clock } fails { sp500.Fatal } {
+    let detalle = bajar(tickers, p.rango, p.intervalo, cfg)?
+    if p.dias == 0 { return leer_sesiones(detalle) catch { std.json.Bad { .. } => fail sp500.Fatal { detalle: JSON_MALO.clone() } } }
+    let diario = if p.intervalo == DIARIO { detalle.clone() } else { bajar(tickers, p.rango, DIARIO, cfg)? }
+    leer_periodo(diario, detalle, p, cfg.sesion) catch { std.json.Bad { .. } => fail sp500.Fatal { detalle: JSON_MALO.clone() } }
+}
+
+priv fn bajar(tickers: Vec<str>, rango: str, intervalo: str, cfg: sp500.configuracion.Config) -> str needs { sp500.http.Http, std.sys.Clock } fails { sp500.Fatal } {
+    let url = "${cfg.precios.url}?symbols=${std.text.join(tickers, ",")}&range=$rango&interval=$intervalo"
+    let resp = sp500.http.get_con_reintentos(url, cfg.red) catch {
+        e => fail sp500.Fatal { detalle: "sin respuesta: ${e.detalle}" }
+    }
+    if resp.codigo != 200 { fail sp500.Fatal { detalle: "Yahoo respondio HTTP ${resp.codigo}" } }
+    resp.cuerpo.clone()
+}
+
+/// Lee una respuesta con varios tickers. Omite los que vienen sin precios.
+pub fn leer_sesiones(json: str) -> Vec<Tramo> fails { std.json.Bad } {
+    let lista = std.json.Cursor.new(json).field("spark")?.field("result")?
+    let dias: Vec<Tramo> = []
+    while lista.next_elem()? is .Some(r) {
+        let resp = r.field("response")?.index(0)?
+        let leido: Result<Option<Tramo>, std.json.Bad> = try leer_dia(r.field("symbol")?.as_str()?, resp)
+        if leido is .Ok(.Some(d)) { dias.push(d.clone()) }
+    }
+    dias
+}
+
+priv fn leer_dia(ticker: str, r: std.json.Cursor) -> Option<Tramo> fails { std.json.Bad } {
+    let meta = r.field("meta")?
+    let precio = meta.field("regularMarketPrice")?.as_f64()?
+    let previo = meta.field("chartPreviousClose")?.as_f64()?
+    let sesion = meta.field("tradingPeriods")?.index(0)?.index(0)?
+    let inicio = sesion.field("start")?.as_i64()?
+    let fin = sesion.field("end")?.as_i64()?
+    let tiempos = r.field("timestamp")?.decode<Vec<i64>>()?
+    let cierres = r.field("indicators")?.field("quote")?.index(0)?.field("close")?.decode<Vec<Option<f64>>>()?
+    if precio <= 0.0 || previo <= 0.0 || fin <= inicio || cierres.len() != tiempos.len() { return .None }
+    let puntos: Vec<Punto> = []
+    for i in 0..tiempos.len() {
+        let .Some(p) = cierres[i] else { continue }
+        let x = (tiempos[i] - inicio).to_f64() / (fin - inicio).to_f64()
+        puntos.push(Punto { x: std.num.clamp(x, 0.0, 1.0), precio: p })
+    }
+    if puntos.is_empty() { return .None }
+    // El ultimo punto coincide con el precio que muestra la tarjeta.
+    let ultimo = puntos.len() - 1
+    puntos[ultimo].precio = precio
+    let fecha = fecha_de(inicio + meta.field("gmtoffset")?.as_i64()?)
+    .Some(Tramo { ticker: ticker.clone(), precio, previo, fecha, puntos })
+}
+
+/// Une los cierres diarios (base oficial) con los precios intradia (grafico).
+priv fn leer_periodo(diario: str, detalle: str, p: sp500.configuracion.Periodo, sesion: sp500.configuracion.Sesion) -> Vec<Tramo> fails { std.json.Bad } {
+    let cierres: Map<str, Serie> = Map.new()
+    for s in leer_series(diario)? { cierres.insert(s.ticker.clone(), s.clone()) }
+    let tramos: Vec<Tramo> = []
+    for s in leer_series(detalle)? {
+        if cierres.lookup(s.ticker) is .Some(c) {
+            if tramo_de(c, s, p, sesion) is .Some(d) { tramos.push(d.clone()) }
+        }
+    }
+    tramos
+}
+
+priv fn leer_series(json: str) -> Vec<Serie> fails { std.json.Bad } {
+    let lista = std.json.Cursor.new(json).field("spark")?.field("result")?
+    let series: Vec<Serie> = []
+    while lista.next_elem()? is .Some(r) {
+        let resp = r.field("response")?.index(0)?
+        let leida: Result<Serie, std.json.Bad> = try leer_serie(r.field("symbol")?.as_str()?, resp)
+        if leida is .Ok(s) { series.push(s.clone()) }
+    }
+    series
+}
+
+priv fn leer_serie(ticker: str, r: std.json.Cursor) -> Serie fails { std.json.Bad } {
+    let meta = r.field("meta")?
+    let previo = meta.field("chartPreviousClose")?.as_f64()?
+    let desfase = meta.field("gmtoffset")?.as_i64()?
+    let marcas = r.field("timestamp")?.decode<Vec<i64>>()?
+    let cierres = r.field("indicators")?.field("quote")?.index(0)?.field("close")?.decode<Vec<Option<f64>>>()?
+    let tiempos: Vec<i64> = []
+    let precios: Vec<f64> = []
+    for i in 0..std.num.min(marcas.len(), cierres.len()) {
+        let .Some(p) = cierres[i] else { continue }
+        tiempos.push(marcas[i])
+        precios.push(p)
+    }
+    Serie { ticker: ticker.clone(), previo, desfase, tiempos, precios }
+}
+
+/// Ultimos `dias` corridos: parte del cierre de ese dia (o el habil anterior) y omite los dias sin bolsa.
+priv fn tramo_de(diario: Serie, s: Serie, p: sp500.configuracion.Periodo, sesion: sp500.configuracion.Sesion) -> Option<Tramo> {
+    if s.tiempos.is_empty() || diario.tiempos.is_empty() { return .None }
+    let ultimo = s.tiempos.len() - 1
+    let limite = (s.tiempos[ultimo] + s.desfase) / DIA_S - p.dias
+    // Si el rango descargado no llega a la fecha base, no hay cierre con que comparar.
+    if (diario.tiempos[0] + diario.desfase) / DIA_S - limite > HUECO_MAX { return .None }
+    // Si la descarga empieza despues de la fecha base, sirve el cierre previo a su primera sesion.
+    let previo = diario.previo
+    for i in 0..diario.tiempos.len() {
+        if (diario.tiempos[i] + diario.desfase) / DIA_S <= limite { previo = diario.precios[i] }
+    }
+    if previo <= 0.0 { return .None }
+    let puntos: Vec<Punto> = []
+    let sesiones: i64 = 0
+    let anterior = limite
+    for i in 0..s.tiempos.len() {
+        let local = s.tiempos[i] + s.desfase
+        let dia = local / DIA_S
+        if dia <= limite { continue }
+        if dia != anterior {
+            sesiones += 1
+            anterior = dia
+        }
+        // Un cierre diario marca el fin de su sesion.
+        let avance = if p.intervalo == DIARIO { 1.0 } else { (local % DIA_S - sesion.apertura_min * 60).to_f64() / (sesion.duracion_min * 60).to_f64() }
+        puntos.push(Punto { x: (sesiones - 1).to_f64() + std.num.clamp(avance, 0.0, 1.0), precio: s.precios[i] })
+    }
+    if puntos.is_empty() { return .None }
+    for i in 0..puntos.len() { puntos[i].x = puntos[i].x / sesiones.to_f64() }
+    .Some(Tramo { ticker: s.ticker.clone(), precio: s.precios[ultimo], previo, fecha: fecha_de(s.tiempos[ultimo] + s.desfase), puntos })
+}
+
+/// Fecha civil (UTC) de unos segundos Unix.
+pub fn fecha_de(segundos: i64) -> std.time.Date {
+    std.time.utc(std.time.Timestamp { ns: segundos * 1_000_000_000 }).date
+}
+
+pub const EJEMPLO: str = r#"{"spark":{"result":[{"symbol":"AAA","response":[{"meta":{"gmtoffset":-18000,"regularMarketPrice":1101.5,"chartPreviousClose":1100,"tradingPeriods":[[{"start":1798554600,"end":1798578000}]]},"timestamp":[1798554600,1798560450,1798566300],"indicators":{"quote":[{"close":[1090,null,1101]}]}}]},{"symbol":"BBB","response":[{"meta":{"gmtoffset":-18000}}]}],"error":null}}"#
+
+test "lee la sesion y omite acciones sin precios" {
+    let ds = leer_sesiones(EJEMPLO)?
+    assert ds.len() == 1
+    assert ds[0].puntos.len() == 2
+    assert ds[0].puntos[1].x == 0.5
+    assert ds[0].puntos[1].precio == 1101.5
+    assert std.time.format_date(ds[0].fecha) == "2026-12-29"
+}
+
+priv fn serie(tiempos: Vec<i64>, precios: Vec<f64>) -> Serie {
+    Serie { ticker: "A", previo: 50.0, desfase: -18000, tiempos: tiempos.clone(), precios: precios.clone() }
+}
+
+test "los 7 dias parten del cierre de hace una semana" {
+    let cfg = sp500.configuracion.leer(sp500.configuracion.EJEMPLO)?
+    let p = cfg.periodos[1]
+    // Martes 22, miercoles 23, lunes 28 y martes 29 de diciembre de 2026, 9:30 en Nueva York.
+    let diario = serie([1797949800, 1798036200, 1798468200, 1798554600], [100.0, 101.0, 102.0, 110.0])
+    let detalle = serie([1797949800, 1798036200, 1798468200, 1798566300], [99.0, 101.0, 102.0, 110.0])
+    let .Some(d) = tramo_de(diario, detalle, p, cfg.sesion) else { assert false; return }
+    assert d.previo == 100.0
+    assert d.puntos.len() == 3
+    assert d.puntos[0].x == 0.0
+    assert d.puntos[2].x == 2.5 / 3.0
+    let .Some(e) = tramo_de(serie([1798036200], [110.0]), detalle, p, cfg.sesion) else { assert false; return }
+    assert e.previo == 50.0
+    assert tramo_de(serie([1798554600], [110.0]), detalle, p, cfg.sesion) is .None
+}
+
+test "los cierres diarios llenan el grafico hasta el final" {
+    let cfg = sp500.configuracion.leer(sp500.configuracion.EJEMPLO.replace("\"30m\"", "\"1d\""))?
+    let s = serie([1797949800, 1798036200, 1798468200, 1798554600], [100.0, 101.0, 102.0, 110.0])
+    let .Some(t) = tramo_de(s, s, cfg.periodos[1], cfg.sesion) else { assert false; return }
+    assert t.puntos.len() == 3
+    assert t.puntos[2].x == 1.0
+}

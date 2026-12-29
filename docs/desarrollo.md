@@ -9,14 +9,22 @@ El programa lo lee al ejecutarse: no hay que recompilar.
 | `salida`, `frontend`, `lista` | carpetas y direccion de la lista de acciones |
 | `precios` | direccion, tickers por peticion (maximo 20), descargas simultaneas y porcentaje minimo de acciones con datos |
 | `red` | intentos, espera inicial y tiempos maximos en segundos, agente |
-| `hoy` | rango e intervalo de la vista del dia |
-| `semana` | dias corridos del periodo largo, rango e intervalo de Yahoo, apertura (minutos desde medianoche) y duracion de la sesion |
+| `periodos` | botones de la pagina, en orden; el primero es la sesion del dia (`dias: 0`) |
+| `sesion` | apertura (minutos desde medianoche) y duracion de la sesion |
 | `grafico` | medidas del grafico |
 | `pagina` | acciones por sector, minutos entre recargas y formato de fecha |
 | `colores` | variables CSS: `alza` se usa como `var(--alza)` |
 | `sectores` | nombre en espanol de cada sector |
 
-Si aumentas `semana.dias`, aumenta tambien `semana.rango` (por ejemplo, 30 dias con `1mo`). El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no permite leerlo de otro archivo.
+Para agregar un periodo basta otra entrada en `periodos`. `rango` e `intervalo` son los de Yahoo, y el rango debe cubrir los `dias`:
+
+```json
+{ "id": "1m", "nombre": "1 mes", "referencia": "el cierre de hace 1 mes", "dias": 30, "rango": "1mo", "intervalo": "1d" }
+```
+
+Cada periodo suma una o dos peticiones por lote y peso a la pagina.
+
+El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no permite leerlo de otro archivo.
 
 ## Diseno (`frontend/`)
 
@@ -28,13 +36,16 @@ Si aumentas `semana.dias`, aumenta tambien `semana.rango` (por ejemplo, 30 dias 
 
 El programa lee estos archivos al ejecutarse y los une en `output/index.html`: no hay que recompilar. Las marcas como `{{tarjetas}}` se reemplazan por los datos y deben mantenerse.
 
-El HTML de cada tarjeta y su grafico se generan en `backend/main.blood` (funciones `tarjeta` y `grafico`).
+El HTML de cada tarjeta y su grafico se generan en `backend/pagina.blood` (tarjeta) y `backend/grafico.blood`.
 
 ## Programa (`backend/`)
 
 | Archivo | Contenido |
 |---|---|
-| `main.blood` | descarga de precios, graficos y pagina |
+| `main.blood` | opciones y coordinacion |
+| `yahoo.blood` | descarga y lectura de precios |
+| `grafico.blood` | dibujo del SVG |
+| `pagina.blood` | plantilla, tarjetas y formatos |
 | `configuracion.blood` | lectura y validacion de `config.json` |
 | `componentes.blood` | lista de acciones del indice |
 | `http.blood` | peticiones con `curl` y reintentos |

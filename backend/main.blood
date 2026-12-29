@@ -19,39 +19,6 @@ pub struct Fatal {
     pub detalle: str
 }
 
-/// Sesion de una accion. `x` avanza de 0 (apertura) a 1 (cierre del mercado).
-pub struct Dia {
-    pub ticker: str
-    pub precio: f64
-    pub previo: f64
-    pub fecha: std.time.Date
-    pub puntos: Vec<Punto>
-}
-
-@derive(Copy)
-pub struct Punto {
-    pub x: f64
-    pub precio: f64
-}
-
-priv struct Tarjeta {
-    nombre: str
-    sector: str
-    cambio: f64
-    dia: Dia
-    semana: Option<Dia>
-}
-
-priv struct Lote {
-    dias: Vec<Dia>
-    semanas: Vec<Dia>
-    error: str
-}
-
-priv const DIA_S: i64 = 86_400
-/// Dias sin bolsa que puede haber entre la fecha base y la primera sesion descargada.
-priv const HUECO_MAX: i64 = 5
-
 /// Codigo de salida: 0 pagina generada, 1 error (la pagina anterior no se toca).
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     try {
@@ -87,22 +54,29 @@ pub fn ejecutar(cfg: sp500.configuracion.Config) needs { sp500.http.Http, std.ta
     let lotes = std.tasks.for_n_bounded((total + por_lote - 1) / por_lote, cfg.precios.paralelo) { i =>
         let tickers: Vec<str> = []
         for j in i * por_lote..std.num.min((i + 1) * por_lote, total) { tickers.push(acciones[j].ticker.clone()) }
-        bajar_lote(tickers, cfg)
+        sp500.yahoo.bajar_lote(tickers, cfg)
     }
-    let dias: Map<str, Dia> = Map.new()
-    let semanas: Map<str, Dia> = Map.new()
+    let por_periodo: Vec<Map<str, sp500.yahoo.Tramo>> = []
+    for _ in cfg.periodos { por_periodo.push(Map.new()) }
     for l in lotes {
-        if !l.error.is_empty() { std.sys.Stdio.eprintln("  ${l.error}") }
-        for d in l.dias { dias.insert(d.ticker.clone(), d.clone()) }
-        for d in l.semanas { semanas.insert(d.ticker.clone(), d.clone()) }
+        for e in l.errores { std.sys.Stdio.eprintln("  $e") }
+        for i in 0..l.periodos.len() {
+            for t in l.periodos[i] { por_periodo[i].insert(t.ticker.clone(), t.clone()) }
+        }
     }
-    let tarjetas: Vec<Tarjeta> = []
+    let tarjetas: Vec<sp500.pagina.Tarjeta> = []
     let faltan: Vec<str> = []
     for a in acciones {
-        if dias.lookup(a.ticker) is .Some(dia) {
-            let semana: Option<Dia> = .None
-            if semanas.lookup(a.ticker) is .Some(s) { semana = .Some(con_precio(s, dia.precio)) }
-            tarjetas.push(Tarjeta { nombre: a.nombre.clone(), sector: a.sector.clone(), cambio: cambio_de(dia), dia: dia.clone(), semana })
+        if por_periodo[0].lookup(a.ticker) is .Some(sesion) {
+            let tramos: Vec<Option<sp500.yahoo.Tramo>> = [.Some(sesion.clone())]
+            for i in 1..por_periodo.len() {
+                if por_periodo[i].lookup(a.ticker) is .Some(t) {
+                    tramos.push(.Some(sp500.yahoo.con_precio(t, sesion.precio)))
+                } else {
+                    tramos.push(.None)
+                }
+            }
+            tarjetas.push(sp500.pagina.Tarjeta { nombre: a.nombre.clone(), sector: a.sector.clone(), sesion: sesion.clone(), tramos })
         } else {
             faltan.push(a.ticker.clone())
         }
@@ -110,16 +84,18 @@ pub fn ejecutar(cfg: sp500.configuracion.Config) needs { sp500.http.Http, std.ta
     if tarjetas.len() * 100 < total * cfg.precios.minimo_pct {
         fail Fatal { detalle: "solo hay datos de ${tarjetas.len()} de $total acciones; no se genera la pagina" }
     }
-    tarjetas.sort_by { (a: Tarjeta, b: Tarjeta) -> std.Ordering =>
-        if a.cambio > b.cambio { .Less } else if a.cambio < b.cambio { .Greater } else { .Equal }
+    tarjetas.sort_by { (a: sp500.pagina.Tarjeta, b: sp500.pagina.Tarjeta) -> std.Ordering =>
+        let ca = sp500.yahoo.cambio_de(a.sesion)
+        let cb = sp500.yahoo.cambio_de(b.sesion)
+        if ca > cb { .Less } else if ca < cb { .Greater } else { .Equal }
     }
-    let html = pagina(cfg, tarjetas, faltan, std.sys.Clock.wall().ns / 1_000_000_000)?
+    let html = sp500.pagina.armar(cfg, tarjetas, faltan, std.sys.Clock.wall().ns / 1_000_000_000)?
     std.sys.Fs.make_dir_all(cfg.salida)?
     let destino = std.path.join(cfg.salida, "index.html")
     std.sys.Fs.write_atomic(destino, std.bytes.of_str(html))?
     std.sys.Stdio.eprintln("Listo: ${tarjetas.len()} de $total acciones en '$destino'")
     if !faltan.is_empty() { std.sys.Stdio.eprintln("Sin datos: ${std.text.join(faltan, ", ")}") }
-    std.sys.Stdio.eprintln("Con datos de ${cfg.semana.dias} dias: ${semanas.len()}")
+    for i in 0..cfg.periodos.len() { std.sys.Stdio.eprintln("  ${cfg.periodos[i].nombre}: ${por_periodo[i].len()} con datos") }
     std.sys.Stdio.eprintln("Tiempo total: ${duracion(reloj.elapsed_ms())}")
 }
 
@@ -131,164 +107,6 @@ priv fn bajar_lista(cfg: sp500.configuracion.Config) -> Vec<sp500.componentes.Ac
     sp500.componentes.leer(resp.cuerpo) catch {
         e => fail Fatal { detalle: "lista del S&P 500: ${e.detalle}" }
     }
-}
-
-priv fn cambio_de(d: Dia) -> f64 { (d.precio / d.previo - 1.0) * 100.0 }
-
-/// Iguala el ultimo precio del periodo largo al de la sesion: se bajan en momentos distintos.
-priv fn con_precio(d: Dia, precio: f64) -> Dia {
-    let s = d.clone()
-    let ultimo = s.puntos.len() - 1
-    s.precio = precio
-    s.puntos[ultimo].precio = precio
-    s
-}
-
-priv fn bajar(tickers: Vec<str>, rango: str, intervalo: str, cfg: sp500.configuracion.Config) -> str needs { sp500.http.Http, std.sys.Clock } fails { Fatal } {
-    let url = "${cfg.precios.url}?symbols=${std.text.join(tickers, ",")}&range=$rango&interval=$intervalo"
-    let resp = sp500.http.get_con_reintentos(url, cfg.red) catch {
-        e => fail Fatal { detalle: "sin respuesta: ${e.detalle}" }
-    }
-    if resp.codigo != 200 { fail Fatal { detalle: "Yahoo respondio HTTP ${resp.codigo}" } }
-    resp.cuerpo.clone()
-}
-
-/// Sin el periodo largo la pagina se genera igual; sin la sesion, la accion no aparece.
-priv fn bajar_lote(tickers: Vec<str>, cfg: sp500.configuracion.Config) -> Lote needs { sp500.http.Http, std.sys.Clock } {
-    let texto = bajar(tickers, cfg.hoy.rango, cfg.hoy.intervalo, cfg) catch { e => return Lote { dias: [], semanas: [], error: e.detalle.clone() } }
-    let dias = leer(texto) catch { std.json.Bad { .. } => return Lote { dias: [], semanas: [], error: "JSON inesperado de Yahoo" } }
-    let semanas = bajar_semanas(tickers, cfg) catch {
-        Fatal { detalle } => return Lote { dias, semanas: [], error: "periodo largo: $detalle" }
-        std.json.Bad { .. } => return Lote { dias, semanas: [], error: "periodo largo: JSON inesperado de Yahoo" }
-    }
-    Lote { dias, semanas, error: "" }
-}
-
-priv fn bajar_semanas(tickers: Vec<str>, cfg: sp500.configuracion.Config) -> Vec<Dia> needs { sp500.http.Http, std.sys.Clock } fails { Fatal, std.json.Bad } {
-    let diario = bajar(tickers, cfg.semana.rango, "1d", cfg)?
-    let detalle = bajar(tickers, cfg.semana.rango, cfg.semana.intervalo, cfg)?
-    leer_semanas(diario, detalle, cfg.semana)?
-}
-
-priv struct Serie {
-    ticker: str
-    previo: f64
-    desfase: i64
-    tiempos: Vec<i64>
-    precios: Vec<f64>
-}
-
-/// Une los cierres diarios (base oficial) con los precios intradia (grafico).
-priv fn leer_semanas(diario: str, detalle: str, periodo: sp500.configuracion.Semana) -> Vec<Dia> fails { std.json.Bad } {
-    let cierres: Map<str, Serie> = Map.new()
-    for s in leer_series(diario)? { cierres.insert(s.ticker.clone(), s.clone()) }
-    let semanas: Vec<Dia> = []
-    for s in leer_series(detalle)? {
-        if cierres.lookup(s.ticker) is .Some(c) {
-            if semana_de(c, s, periodo) is .Some(d) { semanas.push(d.clone()) }
-        }
-    }
-    semanas
-}
-
-priv fn leer_series(json: str) -> Vec<Serie> fails { std.json.Bad } {
-    let lista = std.json.Cursor.new(json).field("spark")?.field("result")?
-    let series: Vec<Serie> = []
-    while lista.next_elem()? is .Some(r) {
-        let resp = r.field("response")?.index(0)?
-        let leida: Result<Serie, std.json.Bad> = try leer_serie(r.field("symbol")?.as_str()?, resp)
-        if leida is .Ok(s) { series.push(s.clone()) }
-    }
-    series
-}
-
-priv fn leer_serie(ticker: str, r: std.json.Cursor) -> Serie fails { std.json.Bad } {
-    let meta = r.field("meta")?
-    let previo = meta.field("chartPreviousClose")?.as_f64()?
-    let desfase = meta.field("gmtoffset")?.as_i64()?
-    let marcas = r.field("timestamp")?.decode<Vec<i64>>()?
-    let cierres = r.field("indicators")?.field("quote")?.index(0)?.field("close")?.decode<Vec<Option<f64>>>()?
-    let tiempos: Vec<i64> = []
-    let precios: Vec<f64> = []
-    for i in 0..std.num.min(marcas.len(), cierres.len()) {
-        let .Some(p) = cierres[i] else { continue }
-        tiempos.push(marcas[i])
-        precios.push(p)
-    }
-    Serie { ticker: ticker.clone(), previo, desfase, tiempos, precios }
-}
-
-/// Ultimos `dias` corridos: parte del cierre de ese dia (o el habil anterior) y omite los dias sin bolsa.
-priv fn semana_de(diario: Serie, s: Serie, periodo: sp500.configuracion.Semana) -> Option<Dia> {
-    if s.tiempos.is_empty() || diario.tiempos.is_empty() { return .None }
-    let ultimo = s.tiempos.len() - 1
-    let limite = (s.tiempos[ultimo] + s.desfase) / DIA_S - periodo.dias
-    // Si el rango descargado no llega a la fecha base, no hay cierre con que comparar.
-    if (diario.tiempos[0] + diario.desfase) / DIA_S - limite > HUECO_MAX { return .None }
-    // Si la descarga empieza despues de la fecha base, sirve el cierre previo a su primera sesion.
-    let previo = diario.previo
-    for i in 0..diario.tiempos.len() {
-        if (diario.tiempos[i] + diario.desfase) / DIA_S <= limite { previo = diario.precios[i] }
-    }
-    if previo <= 0.0 { return .None }
-    let puntos: Vec<Punto> = []
-    let sesiones: i64 = 0
-    let anterior = limite
-    for i in 0..s.tiempos.len() {
-        let local = s.tiempos[i] + s.desfase
-        let dia = local / DIA_S
-        if dia <= limite { continue }
-        if dia != anterior {
-            sesiones += 1
-            anterior = dia
-        }
-        let avance = (local % DIA_S - periodo.apertura_min * 60).to_f64() / (periodo.duracion_min * 60).to_f64()
-        puntos.push(Punto { x: (sesiones - 1).to_f64() + std.num.clamp(avance, 0.0, 1.0), precio: s.precios[i] })
-    }
-    if puntos.is_empty() { return .None }
-    for i in 0..puntos.len() { puntos[i].x = puntos[i].x / sesiones.to_f64() }
-    .Some(Dia { ticker: s.ticker.clone(), precio: s.precios[ultimo], previo, fecha: fecha_de(s.tiempos[ultimo] + s.desfase), puntos })
-}
-
-/// Lee una respuesta con varios tickers. Omite los que vienen sin precios.
-pub fn leer(json: str) -> Vec<Dia> fails { std.json.Bad } {
-    let lista = std.json.Cursor.new(json).field("spark")?.field("result")?
-    let dias: Vec<Dia> = []
-    while lista.next_elem()? is .Some(r) {
-        let resp = r.field("response")?.index(0)?
-        let leido: Result<Option<Dia>, std.json.Bad> = try leer_dia(r.field("symbol")?.as_str()?, resp)
-        if leido is .Ok(.Some(d)) { dias.push(d.clone()) }
-    }
-    dias
-}
-
-priv fn leer_dia(ticker: str, r: std.json.Cursor) -> Option<Dia> fails { std.json.Bad } {
-    let meta = r.field("meta")?
-    let precio = meta.field("regularMarketPrice")?.as_f64()?
-    let previo = meta.field("chartPreviousClose")?.as_f64()?
-    let sesion = meta.field("tradingPeriods")?.index(0)?.index(0)?
-    let inicio = sesion.field("start")?.as_i64()?
-    let fin = sesion.field("end")?.as_i64()?
-    let tiempos = r.field("timestamp")?.decode<Vec<i64>>()?
-    let cierres = r.field("indicators")?.field("quote")?.index(0)?.field("close")?.decode<Vec<Option<f64>>>()?
-    if precio <= 0.0 || previo <= 0.0 || fin <= inicio || cierres.len() != tiempos.len() { return .None }
-    let puntos: Vec<Punto> = []
-    for i in 0..tiempos.len() {
-        let .Some(p) = cierres[i] else { continue }
-        let x = (tiempos[i] - inicio).to_f64() / (fin - inicio).to_f64()
-        puntos.push(Punto { x: std.num.clamp(x, 0.0, 1.0), precio: p })
-    }
-    if puntos.is_empty() { return .None }
-    // El ultimo punto coincide con el precio que muestra la tarjeta.
-    let ultimo = puntos.len() - 1
-    puntos[ultimo].precio = precio
-    let fecha = fecha_de(inicio + meta.field("gmtoffset")?.as_i64()?)
-    .Some(Dia { ticker: ticker.clone(), precio, previo, fecha, puntos })
-}
-
-/// Fecha civil (UTC) de unos segundos Unix.
-priv fn fecha_de(segundos: i64) -> std.time.Date {
-    std.time.utc(std.time.Timestamp { ns: segundos * 1_000_000_000 }).date
 }
 
 /// Milisegundos en texto: `34.8 s` o `2 min 5.0 s`.
@@ -307,257 +125,12 @@ test "muestra la duracion en minutos y segundos" {
     assert duracion(125_000) == "2 min 5.0 s"
 }
 
-/// Trazos sobre y bajo el cierre previo, ya cortados en cada cruce.
-priv struct Trazos {
-    linea: str = ""
-    area: str = ""
-    dentro: bool = false
-}
-
-priv fn grafico(d: Dia, clase: str, g: sp500.configuracion.Grafico) -> str {
-    let menor = d.previo
-    let mayor = d.previo
-    for p in d.puntos {
-        menor = std.num.min(menor, p.precio)
-        mayor = std.num.max(mayor, p.precio)
-    }
-    let rango = if mayor > menor { mayor - menor } else { 1.0 }
-    let base = if mayor > menor { y_de(d.previo, mayor, rango, g) } else { g.alto / 2.0 }
-    let sube = Trazos {}
-    let baja = Trazos {}
-    let n = d.puntos.len()
-    let x0 = 0.0
-    let y0 = base
-    for i in 0..n {
-        let x = g.margen + d.puntos[i].x * (g.ancho - 2.0 * g.margen)
-        let y = if mayor > menor { y_de(d.puntos[i].precio, mayor, rango, g) } else { base }
-        if i > 0 && (y0 - base) * (y - base) < 0.0 {
-            let xc = x0 + (x - x0) * (base - y0) / (y - y0)
-            if y0 < base { cerrar(mut sube, xc, base) } else { cerrar(mut baja, xc, base) }
-            if y < base { abrir(mut sube, xc, base, base) } else { abrir(mut baja, xc, base, base) }
-        }
-        // Un punto sobre la linea continua el trazo abierto; si no hay, abre el verde.
-        let arriba = y < base || (y == base && !baja.dentro)
-        if arriba {
-            if baja.dentro { cerrar(mut baja, x0, base) }
-            if sube.dentro { seguir(mut sube, x, y) } else { abrir(mut sube, if i > 0 { x0 } else { x }, if i > 0 { y0 } else { y }, base); if i > 0 { seguir(mut sube, x, y) } }
-        } else {
-            if sube.dentro { cerrar(mut sube, x0, base) }
-            if baja.dentro { seguir(mut baja, x, y) } else { abrir(mut baja, if i > 0 { x0 } else { x }, if i > 0 { y0 } else { y }, base); if i > 0 { seguir(mut baja, x, y) } }
-        }
-        x0 = x
-        y0 = y
-    }
-    if sube.dentro { terminar(mut sube, x0, base) }
-    if baja.dentro { terminar(mut baja, x0, base) }
-    let b = num(base)
-    let s = "<svg class=\"$clase\" viewBox=\"0 0 ${g.ancho} ${g.alto}\" aria-hidden=\"true\"><path class=\"r\" d=\"M${num(g.margen)} ${b}H${num(g.ancho - g.margen)}\"/>"
-    if !sube.linea.is_empty() { s.push("<path class=\"va\" d=\"${sube.area}\"/><path class=\"vl\" d=\"${sube.linea}\"/>") }
-    if !baja.linea.is_empty() { s.push("<path class=\"ra\" d=\"${baja.area}\"/><path class=\"rl\" d=\"${baja.linea}\"/>") }
-    let punto = if d.precio >= d.previo { "vp" } else { "rp" }
-    s.push("<circle class=\"$punto\" cx=\"${num(x0)}\" cy=\"${num(y0)}\" r=\"${g.radio}\"/></svg>")
-    s
-}
-
-priv fn y_de(precio: f64, mayor: f64, rango: f64, g: sp500.configuracion.Grafico) -> f64 {
-    g.margen + (mayor - precio) / rango * (g.alto - 2.0 * g.margen)
-}
-
-priv fn num(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
-
-priv fn abrir(mut t: Trazos, x: f64, y: f64, base: f64) {
-    t.linea.push("M${num(x)} ${num(y)}")
-    t.area.push("M${num(x)} ${num(base)}L${num(x)} ${num(y)}")
-    t.dentro = true
-}
-
-priv fn seguir(mut t: Trazos, x: f64, y: f64) {
-    t.linea.push("L${num(x)} ${num(y)}")
-    t.area.push("L${num(x)} ${num(y)}")
-}
-
-/// Lleva el trazo hasta la linea de referencia y lo termina.
-priv fn cerrar(mut t: Trazos, x: f64, base: f64) {
-    seguir(mut t, x, base)
-    t.area.push("Z")
-    t.dentro = false
-}
-
-priv fn terminar(mut t: Trazos, x: f64, base: f64) {
-    t.area.push("L${num(x)} ${num(base)}Z")
-    t.dentro = false
-}
-
-/// `1234.5` pasa a `1,234.50`, como en la bolsa de Nueva York.
-priv fn dinero(x: f64) -> str {
-    let s = std.text.fmt_f64_fixed(x, 2)
-    let enteros = s.len() - 3
-    let out = ""
-    for i in 0..enteros {
-        if i > 0 && (enteros - i) % 3 == 0 { out.push(",") }
-        out.push(s[i..i + 1])
-    }
-    out.push(s[enteros..])
-    out
-}
-
-/// Signo del cambio ya redondeado: 1, -1 o 0.
-priv fn signo(cambio: f64) -> i64 {
-    if cambio >= 0.005 { 1 } else if cambio <= -0.005 { -1 } else { 0 }
-}
-
-priv fn porcentaje(cambio: f64) -> str {
-    let s = signo(cambio)
-    if s == 0 { return "0.00%" }
-    "${if s > 0 { "+" } else { "" }}${std.text.fmt_f64_fixed(cambio, 2)}%"
-}
-
-priv fn escapar(s: str) -> str {
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-}
-
-/// Un sector sin traduccion conserva su nombre original.
-priv fn sector_es(s: str, cfg: sp500.configuracion.Config) -> str {
-    if cfg.sectores.lookup(s) is .Some(n) { n.clone() } else { s.clone() }
-}
-
-/// Une plantilla, estilos y codigo de la carpeta `frontend` con los datos en un solo HTML.
-priv fn pagina(cfg: sp500.configuracion.Config, tarjetas: Vec<Tarjeta>, faltan: Vec<str>, ahora: i64) -> str needs { std.sys.Fs } fails { Fatal, std.sys.IoError } {
-    let suben: u64 = 0
-    let bajan: u64 = 0
-    let nombres: Vec<str> = []
-    let fecha = tarjetas[0].dia.fecha
-    for t in tarjetas {
-        if signo(t.cambio) > 0 { suben += 1 }
-        if signo(t.cambio) < 0 { bajan += 1 }
-        if t.dia.fecha > fecha { fecha = t.dia.fecha }
-        let s = sector_es(t.sector, cfg)
-        if !nombres.contains(s) { nombres.push(s) }
-    }
-    nombres.sort()
-    let sectores = ""
-    for s in nombres { sectores.push("<option>${escapar(s)}</option>") }
-    let lista = ""
-    for t in tarjetas { lista.push(tarjeta(t, cfg)) }
-    let aviso = if faltan.is_empty() { "" } else { "<p>Sin datos en esta actualización: ${std.text.join(faltan, ", ")}.</p>\n" }
-    let f = std.time.format_date(fecha)
-    let hora = std.time.utc(std.time.Timestamp { ns: ahora * 1_000_000_000 }).time
-
-    let colores = ":root {\n"
-    for (nombre, valor) in cfg.colores.entries() { colores.push("  --$nombre: $valor;\n") }
-    colores.push("}")
-
-    let html = leer_texto(cfg.frontend, "plantilla.html")?
-    html = poner(html, "estilos", leer_texto(cfg.frontend, "estilos.css")?)?
-    html = poner(html, "app", leer_texto(cfg.frontend, "app.js")?)?
-    html = poner(html, "colores", colores)?
-    html = poner(html, "config", std.json.encode(cfg.pagina).replace("<", "\\u003c"))?
-    html = poner(html, "por_sector", "${cfg.pagina.por_sector}")?
-    html = poner(html, "dias", "${cfg.semana.dias}")?
-    html = poner(html, "sesion", "${f[8..]}-${f[5..7]}-${f[..4]}")?
-    html = poner(html, "segundos", "$ahora")?
-    html = poner(html, "hora", "${dos(hora.hour.to_u64())}:${dos(hora.minute.to_u64())}")?
-    html = poner(html, "suben", "$suben")?
-    html = poner(html, "bajan", "$bajan")?
-    html = poner(html, "iguales", "${tarjetas.len() - suben - bajan}")?
-    html = poner(html, "sectores", sectores)?
-    html = poner(html, "faltan", aviso)?
-    poner(html, "tarjetas", lista)?
-}
-
-priv fn tarjeta(t: Tarjeta, cfg: sp500.configuracion.Config) -> str {
-    // Yahoo escribe BRK-B; en la bolsa es BRK.B.
-    let ticker = t.dia.ticker.replace("-", ".")
-    let semana = if t.semana is .Some(w) { " data-w=\"${std.text.fmt_f64_fixed(cambio_de(w), 4)}\"" } else { "" }
-    let s = "<li data-s=\"${escapar(sector_es(t.sector, cfg))}\" data-c=\"${std.text.fmt_f64_fixed(t.cambio, 4)}\"$semana><div class=\"n\"><b>$ticker</b><span>${escapar(t.nombre)}</span></div>"
-    s.push(grafico(t.dia, "d", cfg.grafico))
-    if t.semana is .Some(w) { s.push(grafico(w, "w", cfg.grafico)) } else { s.push("<span class=\"w\"></span>") }
-    s.push("<div class=\"p\"><b>${dinero(t.dia.precio)}</b>${etiqueta(t.cambio, "d")}")
-    if t.semana is .Some(w) { s.push(etiqueta(cambio_de(w), "w")) } else { s.push("<span class=\"w igual\">s/d</span>") }
-    s.push("</div></li>\n")
-    s
-}
-
-priv fn etiqueta(cambio: f64, periodo: str) -> str {
-    let clase = if signo(cambio) > 0 { "sube" } else if signo(cambio) < 0 { "baja" } else { "igual" }
-    "<span class=\"$periodo $clase\">${porcentaje(cambio)}</span>"
-}
-
-/// Reemplaza la marca `{{nombre}}`. Falla si la plantilla no la tiene.
-priv fn poner(html: str, nombre: str, valor: str) -> str fails { Fatal } {
-    let marca = "{{$nombre}}"
-    if !html.contains(marca) { fail Fatal { detalle: "falta la marca $marca en plantilla.html" } }
-    html.replace(marca, valor)
-}
-
-priv fn leer_texto(carpeta: str, archivo: str) -> str needs { std.sys.Fs } fails { Fatal, std.sys.IoError } {
-    std.sys.Fs.read_text(std.path.join(carpeta, archivo)) catch {
-        std.Malformed { .. } => fail Fatal { detalle: "$archivo no es UTF-8" }
-        _ => ?
-    }
-}
-
-priv fn dos(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
-
-priv const EJEMPLO: str = r#"{"spark":{"result":[{"symbol":"AAA","response":[{"meta":{"gmtoffset":-18000,"regularMarketPrice":1101.5,"chartPreviousClose":1100,"tradingPeriods":[[{"start":1798554600,"end":1798578000}]]},"timestamp":[1798554600,1798560450,1798566300],"indicators":{"quote":[{"close":[1090,null,1101]}]}}]},{"symbol":"BBB","response":[{"meta":{"gmtoffset":-18000}}]}],"error":null}}"#
-
-test "lee la sesion y omite acciones sin precios" {
-    let ds = leer(EJEMPLO)?
-    assert ds.len() == 1
-    assert ds[0].puntos.len() == 2
-    assert ds[0].puntos[1].x == 0.5
-    assert ds[0].puntos[1].precio == 1101.5
-    assert std.time.format_date(ds[0].fecha) == "2026-12-29"
-}
-
-priv fn ejemplo() -> sp500.configuracion.Config fails { sp500.configuracion.ConfigInvalida } { sp500.configuracion.leer(sp500.configuracion.EJEMPLO)? }
-
-priv fn serie(tiempos: Vec<i64>, precios: Vec<f64>) -> Serie {
-    Serie { ticker: "A", previo: 50.0, desfase: -18000, tiempos: tiempos.clone(), precios: precios.clone() }
-}
-
-test "los 7 dias parten del cierre de hace una semana" {
-    // Martes 22, miercoles 23, lunes 28 y martes 29 de diciembre de 2026, 9:30 en Nueva York.
-    let diario = serie([1797949800, 1798036200, 1798468200, 1798554600], [100.0, 101.0, 102.0, 110.0])
-    let detalle = serie([1797949800, 1798036200, 1798468200, 1798566300], [99.0, 101.0, 102.0, 110.0])
-    let .Some(d) = semana_de(diario, detalle, ejemplo()?.semana) else { assert false; return }
-    assert d.previo == 100.0
-    assert d.puntos.len() == 3
-    assert d.puntos[0].x == 0.0
-    assert d.puntos[2].x == 2.5 / 3.0
-    let .Some(e) = semana_de(serie([1798036200], [110.0]), detalle, ejemplo()?.semana) else { assert false; return }
-    assert e.previo == 50.0
-    assert semana_de(serie([1798554600], [110.0]), detalle, ejemplo()?.semana) is .None
-}
-
-test "corta el grafico en el cierre previo" {
-    let d = Dia { ticker: "A", precio: 110.0, previo: 100.0, fecha: fecha_de(0), puntos: [Punto { x: 0.0, precio: 90.0 }, Punto { x: 1.0, precio: 110.0 }] }
-    let g = grafico(d, "d", ejemplo()?.grafico)
-    assert g.contains("class=\"rl\" d=\"M5.0 59.0L100.0 32.0\"")
-    assert g.contains("class=\"vl\" d=\"M100.0 32.0L195.0 5.0\"")
-    assert g.contains("class=\"vp\" cx=\"195.0\" cy=\"5.0\"")
-}
-
-test "un precio plano dibuja una linea al centro" {
-    let d = Dia { ticker: "A", precio: 5.0, previo: 5.0, fecha: fecha_de(0), puntos: [Punto { x: 0.0, precio: 5.0 }, Punto { x: 0.5, precio: 5.0 }] }
-    assert grafico(d, "d", ejemplo()?.grafico).contains("d=\"M5.0 32.0L100.0 32.0\"")
-}
-
-test "formatea precios y cambios" {
-    assert dinero(1074.72) == "1,074.72"
-    assert dinero(999.999) == "1,000.00"
-    assert dinero(12.3) == "12.30"
-    assert porcentaje(0.217) == "+0.22%"
-    assert porcentaje(-0.27) == "-0.27%"
-    assert porcentaje(-0.001) == "0.00%"
-}
-
 priv layer HttpFalso: sp500.http.Http {
     fn get(url: str, red: sp500.http.Red) -> sp500.http.Respuesta fails { sp500.http.SinRespuesta } {
         if url == "https://lista" {
             return sp500.http.Respuesta { codigo: 200, cuerpo: "Symbol,Security,GICS Sector,GICS Sub-Industry\nAAA,A & B,Energy,I\n" }
         }
-        sp500.http.Respuesta { codigo: 200, cuerpo: EJEMPLO.clone() }
+        sp500.http.Respuesta { codigo: 200, cuerpo: sp500.yahoo.EJEMPLO.clone() }
     }
 }
 
@@ -570,12 +143,7 @@ priv layer HttpSinPrecios: sp500.http.Http {
     }
 }
 
-priv const PLANTILLA: str = "{{colores}} {{config}} {{por_sector}} {{dias}} {{estilos}} {{app}} {{sesion}} {{segundos}} {{hora}} {{suben}} {{bajan}} {{iguales}} {{sectores}} {{tarjetas}} {{faltan}}"
-
-test "exige todas las marcas de la plantilla" {
-    assert poner("a {{x}}", "x", "b")? == "a b"
-    assert (try poner("a", "x", "b")).is_err()
-}
+priv const PLANTILLA: str = "{{colores}} {{config}} {{por_sector}} {{periodos}} {{referencias}} {{estilos}} {{app}} {{sesion}} {{segundos}} {{hora}} {{suben}} {{bajan}} {{iguales}} {{sectores}} {{tarjetas}} {{faltan}}"
 
 test "genera la pagina" {
     provide { HttpFalso, std.tasks.PoolTasks, std.sys.Stdio.Null, std.sys.MemFs, std.sys.Clock.Fixed } {
@@ -583,10 +151,10 @@ test "genera la pagina" {
         std.sys.write_text("f/plantilla.html", PLANTILLA)?
         std.sys.write_text("f/estilos.css", "ESTILOS")?
         std.sys.write_text("f/app.js", "APP")?
-        ejecutar(ejemplo()?)?
+        ejecutar(sp500.configuracion.leer(sp500.configuracion.EJEMPLO)?)?
         let h = std.sys.Fs.read_text("s/index.html")?
         assert h.contains("<b>AAA</b><span>A &amp; B</span>")
-        assert h.contains("<b>1,101.50</b><span class=\"d sube\">+0.14%</span>")
+        assert h.contains("<b>1,101.50</b><span data-k=\"0\" class=\"sube\">+0.14%</span>")
         assert h.contains("ESTILOS APP 29-12-2026 ")
         assert h.starts_with(":root {\n  --fondo: negro;\n}")
         assert h.contains("data-s=\"Energía\"")
@@ -598,7 +166,7 @@ test "sin precios no toca la pagina anterior" {
     provide { HttpSinPrecios, std.tasks.PoolTasks, std.sys.Stdio.Null, std.sys.MemFs, std.sys.Clock.Fixed } {
         std.sys.Fs.make_dir_all("s")?
         std.sys.write_text("s/index.html", "previa")?
-        let r: Option<()> = try ejecutar(ejemplo()?)
+        let r: Option<()> = try ejecutar(sp500.configuracion.leer(sp500.configuracion.EJEMPLO)?)
         assert r is .None
         assert std.sys.Fs.read_text("s/index.html")? == "previa"
     }
