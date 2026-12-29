@@ -58,11 +58,9 @@ Despues de un cambio, desde `backend/`:
 blood test
 ```
 
-Y recompila en Linux el binario que usa GitHub (necesita `musl-dev`):
+Al subir el cambio a `main`, GitHub Actions ejecuta los tests, compila y publica. El binario queda guardado y solo se vuelve a compilar cuando cambia el codigo de `backend/` o el workflow. Si algo falla, sigue en linea la pagina anterior.
 
-```sh
-BLOOD_CPU=generic blood build --target x86_64-linux-musl -o bin/tarjetas
-```
+Para cambiar la version de Blood, actualiza `toolchain` en `backend/package.blood` y `BLOOD_VERSION` y `BLOOD_SHA256` en `.github/workflows/tarjetas.yml`.
 
 ## Opciones
 

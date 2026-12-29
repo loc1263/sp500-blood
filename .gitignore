@@ -6,4 +6,5 @@
 *.exp
 *.o
 *.obj
+/backend/bin/
 /output/

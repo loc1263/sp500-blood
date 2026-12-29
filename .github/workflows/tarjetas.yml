@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['backend/bin/tarjetas', 'frontend/**', 'config.json', '.github/workflows/tarjetas.yml']
+    paths: ['backend/**', 'frontend/**', 'config.json', '.github/workflows/tarjetas.yml']
 
 permissions:
   contents: read
@@ -23,26 +23,49 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  # Al cambiar de version: actualizar tambien `toolchain` en backend/package.blood y el
+  # hash, que esta en SHA256SUMS.txt de https://github.com/anomalyco/blood/releases
+  BLOOD_VERSION: 0.0.26
+  BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+
 jobs:
   publicar:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Version fija: el binario guardado depende de las bibliotecas del sistema.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      # Solo se compila cuando cambia el codigo; las demas ejecuciones reutilizan el binario.
+      - id: binario
+        uses: actions/cache@v6
         with:
-          sparse-checkout: |
-            backend/bin/tarjetas
-            frontend/
-            config.json
-          sparse-checkout-cone-mode: false
+          path: backend/bin/tarjetas
+          key: tarjetas-ubuntu-24.04-${{ env.BLOOD_VERSION }}-${{ hashFiles('backend/*.blood', 'backend/package.lock', '.github/workflows/tarjetas.yml') }}
+      - name: Instalar Blood
+        if: steps.binario.outputs.cache-hit != 'true'
+        run: |
+          archivo="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 -o "$archivo" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archivo" | sha256sum --check
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archivo" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Probar y compilar
+        if: steps.binario.outputs.cache-hit != 'true'
+        working-directory: backend
+        env:
+          # El binario guardado puede ejecutarse despues en otro modelo de CPU.
+          BLOOD_CPU: generic
+        run: |
+          blood test
+          blood build -o bin/tarjetas
       # Si falla, no se publica y queda en linea la pagina anterior.
       - name: Generar la pagina
-        run: |
-          chmod +x backend/bin/tarjetas
-          ./backend/bin/tarjetas
+        run: ./backend/bin/tarjetas
       - uses: actions/upload-pages-artifact@v5
         with:
           path: output
