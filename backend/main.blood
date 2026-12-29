@@ -143,7 +143,7 @@ priv layer HttpSinPrecios: sp500.http.Http {
     }
 }
 
-priv const PLANTILLA: str = "{{colores}} {{config}} {{por_sector}} {{periodos}} {{referencias}} {{estilos}} {{app}} {{sesion}} {{segundos}} {{hora}} {{suben}} {{bajan}} {{iguales}} {{sectores}} {{tarjetas}} {{faltan}}"
+priv const PLANTILLA: str = "{{colores}} {{tema}} {{config}} {{por_sector}} {{periodos}} {{referencias}} {{estilos}} {{app}} {{sesion}} {{segundos}} {{hora}} {{suben}} {{bajan}} {{iguales}} {{sectores}} {{tarjetas}} {{faltan}}"
 
 test "genera la pagina" {
     provide { HttpFalso, std.tasks.PoolTasks, std.sys.Stdio.Null, std.sys.MemFs, std.sys.Clock.Fixed } {
@@ -156,7 +156,7 @@ test "genera la pagina" {
         assert h.contains("<b>AAA</b><span>A &amp; B</span>")
         assert h.contains("<b>1,101.50</b><span data-k=\"0\" class=\"sube\">+0.14%</span>")
         assert h.contains("ESTILOS APP 29-12-2026 ")
-        assert h.starts_with(":root {\n  --fondo: negro;\n}")
+        assert h.starts_with(":root[data-tema=\"claro\"] {\n  color-scheme: light;\n  --fondo: blanco;\n}\n:root[data-tema=\"oscuro\"] {\n  color-scheme: dark;\n  --fondo: negro;\n}")
         assert h.contains("data-s=\"Energía\"")
         assert !h.contains("{{")
     }

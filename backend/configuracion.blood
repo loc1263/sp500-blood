@@ -14,7 +14,7 @@ pub struct Config {
     pub sesion: Sesion
     pub grafico: Grafico
     pub pagina: Pagina
-    pub colores: Map<str, str>
+    pub colores: Colores
     pub sectores: Map<str, str>
 }
 
@@ -51,8 +51,17 @@ pub struct Grafico {
     pub radio: f64
 }
 
+/// Variables CSS de cada tema.
+@derive(std.Json)
+pub struct Colores {
+    pub claro: Map<str, str>
+    pub oscuro: Map<str, str>
+}
+
+/// `tema` es el inicial: claro u oscuro.
 @derive(std.Json)
 pub struct Pagina {
+    pub tema: str
     pub por_sector: u64
     pub recarga_min: u64
     pub formato_fecha: str
@@ -87,6 +96,11 @@ pub fn validar(c: Config) fails { ConfigInvalida } {
     exigir(c.sesion.apertura_min >= 0 && c.sesion.duracion_min >= 1, "sesion.apertura_min y sesion.duracion_min no son validos")?
     let g = c.grafico
     exigir(g.margen >= 0.0 && g.radio >= 0.0 && g.ancho > 2.0 * g.margen && g.alto > 2.0 * g.margen, "grafico: el margen no cabe en el ancho o el alto")?
+    exigir(c.pagina.tema == "claro" || c.pagina.tema == "oscuro", "pagina.tema debe ser claro u oscuro")?
+    exigir(c.colores.claro.len() == c.colores.oscuro.len(), "colores: los dos temas deben tener los mismos nombres")?
+    for (nombre, _) in c.colores.claro.entries() {
+        exigir(c.colores.oscuro.contains(nombre), "colores: falta $nombre en el tema oscuro")?
+    }
     exigir(c.pagina.por_sector >= 1 && c.pagina.recarga_min >= 1, "pagina.por_sector y pagina.recarga_min deben ser al menos 1")?
 }
 
@@ -94,7 +108,7 @@ priv fn exigir(ok: bool, detalle: str) fails { ConfigInvalida } {
     if !ok { fail ConfigInvalida { detalle: detalle.clone() } }
 }
 
-pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"periodos":[{"id":"hoy","nombre":"Hoy","referencia":"ayer","dias":0,"rango":"1d","intervalo":"5m"},{"id":"7d","nombre":"7 días","referencia":"hace 7","dias":7,"rango":"5d","intervalo":"30m"}],"sesion":{"apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"fondo":"negro"},"sectores":{"Energy":"Energía"}}"#
+pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"periodos":[{"id":"hoy","nombre":"Hoy","referencia":"ayer","dias":0,"rango":"1d","intervalo":"5m"},{"id":"7d","nombre":"7 días","referencia":"hace 7","dias":7,"rango":"5d","intervalo":"30m"}],"sesion":{"apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"tema":"claro","por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"claro":{"fondo":"blanco"},"oscuro":{"fondo":"negro"}},"sectores":{"Energy":"Energía"}}"#
 
 test "lee la configuracion y rechaza valores invalidos" {
     let c = leer(EJEMPLO)?
@@ -102,6 +116,8 @@ test "lee la configuracion y rechaza valores invalidos" {
     assert c.grafico.ancho == 200.0
     assert (try leer("{}")).is_err()
     assert (try leer(EJEMPLO.replace("\"por_lote\":20", "\"por_lote\":0"))).is_err()
+    assert (try leer(EJEMPLO.replace("\"tema\":\"claro\"", "\"tema\":\"azul\""))).is_err()
+    assert (try leer(EJEMPLO.replace("{\"fondo\":\"negro\"}", "{\"panel\":\"negro\"}"))).is_err()
     assert (try leer(EJEMPLO.replace("\"id\":\"7d\"", "\"id\":\"hoy\""))).is_err()
     assert (try leer(EJEMPLO.replace("\"dias\":0", "\"dias\":1"))).is_err()
 }

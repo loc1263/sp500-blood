@@ -41,14 +41,13 @@ pub fn armar(cfg: sp500.configuracion.Config, tarjetas: Vec<Tarjeta>, faltan: Ve
         botones.push("<button type=\"button\" data-p=\"${escapar(p.id)}\" aria-pressed=\"${i == 0}\">${escapar(p.nombre)}</button>")
         referencias.push("<span ${atributos(i)}>${escapar(p.referencia)}</span>")
     }
-    let colores = ":root {\n"
-    for (nombre, valor) in cfg.colores.entries() { colores.push("  --$nombre: $valor;\n") }
-    colores.push("}")
+    let colores = "${tema("claro", "light", cfg.colores.claro)}\n${tema("oscuro", "dark", cfg.colores.oscuro)}"
 
     let html = leer_texto(cfg.frontend, "plantilla.html")?
     html = poner(html, "estilos", leer_texto(cfg.frontend, "estilos.css")?)?
     html = poner(html, "app", leer_texto(cfg.frontend, "app.js")?)?
     html = poner(html, "colores", colores)?
+    html = poner(html, "tema", cfg.pagina.tema)?
     html = poner(html, "config", std.json.encode(cfg.pagina).replace("<", "\\u003c"))?
     html = poner(html, "por_sector", "${cfg.pagina.por_sector}")?
     html = poner(html, "periodos", botones)?
@@ -62,6 +61,14 @@ pub fn armar(cfg: sp500.configuracion.Config, tarjetas: Vec<Tarjeta>, faltan: Ve
     html = poner(html, "sectores", sectores)?
     html = poner(html, "faltan", aviso)?
     poner(html, "tarjetas", lista)?
+}
+
+/// `esquema` adapta los controles del navegador, como listas y barras.
+priv fn tema(nombre: str, esquema: str, colores: Map<str, str>) -> str {
+    let css = ":root[data-tema=\"$nombre\"] {\n  color-scheme: $esquema;\n"
+    for (variable, valor) in colores.entries() { css.push("  --$variable: $valor;\n") }
+    css.push("}")
+    css
 }
 
 /// Marca de periodo de un elemento; solo el primero parte visible.

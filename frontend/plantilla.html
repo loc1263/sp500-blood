@@ -1,9 +1,15 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="{{tema}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<script>
+// Antes de pintar, para que no se vea un destello del otro tema.
+try {
+  const t = localStorage.getItem('tema');
+  if (t === 'claro' || t === 'oscuro') document.documentElement.dataset.tema = t;
+} catch {}
+</script>
 <title>S&amp;P 500 hoy</title>
 <link rel="icon" href="data:,">
 <style>
@@ -15,7 +21,8 @@
 <svg width="0" height="0" style="position:absolute;width:0" aria-hidden="true"><defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-alza)" stop-opacity=".55"/><stop offset="1" style="stop-color:var(--linea-alza)" stop-opacity=".12"/></linearGradient><linearGradient id="j" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-baja)" stop-opacity=".12"/><stop offset="1" style="stop-color:var(--linea-baja)" stop-opacity=".55"/></linearGradient></defs></svg>
 <header>
 <div class="cabeza"><h1>S&amp;P 500</h1>
-<div id="periodo" role="group" aria-label="Período">{{periodos}}</div></div>
+<div class="controles"><div id="periodo" role="group" aria-label="Período">{{periodos}}</div>
+<button id="tema" type="button" aria-label="Tema oscuro" title="Cambiar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z"/></svg></button></div></div>
 <p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.</p>
 <p class="cuenta"><span class="sube"><b id="suben">{{suben}}</b> suben</span> <span class="baja"><b id="bajan">{{bajan}}</b> bajan</span> <span><b id="iguales">{{iguales}}</b> sin cambio</span></p>
 <div id="barra" class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>

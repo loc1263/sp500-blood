@@ -88,6 +88,14 @@ agrupado = h.get('v') === 'sector';
 elegir(h.get('p'));
 periodo.addEventListener('click', e => { if (e.target.dataset.p) elegir(e.target.dataset.p); });
 grupos.addEventListener('click', () => { agrupado = !agrupado; aplicar(); });
+const raiz = document.documentElement, tema = $('tema');
+const marcar = () => tema.setAttribute('aria-pressed', raiz.dataset.tema === 'oscuro');
+marcar();
+tema.addEventListener('click', () => {
+  raiz.dataset.tema = raiz.dataset.tema === 'oscuro' ? 'claro' : 'oscuro';
+  marcar();
+  try { localStorage.setItem('tema', raiz.dataset.tema); } catch {}
+});
 $('filtros').addEventListener('input', aplicar);
 $('filtros').addEventListener('submit', e => { e.preventDefault(); buscar.blur(); });
 hora.textContent = new Date(hora.dataset.t * 1000).toLocaleString(CONFIG.formato_fecha, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });

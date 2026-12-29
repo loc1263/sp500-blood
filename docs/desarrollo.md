@@ -12,8 +12,8 @@ El programa lo lee al ejecutarse: no hay que recompilar.
 | `periodos` | botones de la pagina, en orden; el primero es la sesion del dia (`dias: 0`) |
 | `sesion` | apertura (minutos desde medianoche) y duracion de la sesion |
 | `grafico` | medidas del grafico |
-| `pagina` | acciones por sector, minutos entre recargas y formato de fecha |
-| `colores` | variables CSS: `alza` se usa como `var(--alza)` |
+| `pagina` | tema inicial (`claro` u `oscuro`), acciones por sector, minutos entre recargas y formato de fecha |
+| `colores` | variables CSS de los temas `claro` y `oscuro`, con los mismos nombres: `alza` se usa como `var(--alza)` |
 | `sectores` | nombre en espanol de cada sector |
 
 Para agregar un periodo basta otra entrada en `periodos`. `rango` e `intervalo` son los de Yahoo, y el rango debe cubrir los `dias`:
@@ -32,7 +32,7 @@ El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no 
 |---|---|
 | `plantilla.html` | estructura y textos de la pagina |
 | `estilos.css` | tamanos y distribucion |
-| `app.js` | buscador, filtros, orden, vista de 4 por sector, periodo (hoy o 7 dias) y recarga automatica |
+| `app.js` | buscador, filtros, orden, vista de 4 por sector, periodo, tema y recarga automatica |
 
 El programa lee estos archivos al ejecutarse y los une en `output/index.html`: no hay que recompilar. Las marcas como `{{tarjetas}}` se reemplazan por los datos y deben mantenerse.
 
