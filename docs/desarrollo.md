@@ -6,7 +6,7 @@
 |---|---|
 | `plantilla.html` | estructura y textos de la pagina |
 | `estilos.css` | colores, tamanos y distribucion |
-| `app.js` | buscador, filtros, orden y recarga automatica |
+| `app.js` | buscador, filtros, orden, vista de 4 por sector y recarga automatica |
 
 El programa lee estos archivos al ejecutarse y los une en `output/index.html`: no hay que recompilar. Las marcas como `{{tarjetas}}` se reemplazan por los datos y deben mantenerse.
 

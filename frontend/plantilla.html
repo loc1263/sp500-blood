@@ -16,14 +16,17 @@
 <h1>S&amp;P 500</h1>
 <p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.</p>
 <p class="cuenta"><span class="sube">{{suben}} suben</span> <span class="baja">{{bajan}} bajan</span> <span>{{iguales}} sin cambio</span></p>
+<div class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
 </header>
 <form id="filtros" role="search">
 <input id="buscar" type="search" placeholder="Buscar acción" aria-label="Buscar acción" autocomplete="off">
+<button id="grupos" type="button" aria-pressed="false">4 por sector</button>
 <select id="sector" aria-label="Sector"><option value="">Todo sector</option>{{sectores}}</select>
 <select id="orden" aria-label="Orden"><option value="alza">Mayores alzas</option><option value="baja">Mayores bajas</option><option value="az">Ticker A-Z</option></select>
 </form>
 <ul id="tarjetas">
 {{tarjetas}}</ul>
+<div id="sectores" hidden></div>
 <p id="vacio" hidden>Ninguna acción coincide con la búsqueda.</p>
 <footer>
 <p>Precios en dólares, de Yahoo Finance. La línea punteada marca el cierre anterior.</p>
