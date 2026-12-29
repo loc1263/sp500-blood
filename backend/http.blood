@@ -6,6 +6,16 @@ pub struct Respuesta {
     pub cuerpo: str
 }
 
+/// Tiempos en segundos; la espera se duplica en cada reintento.
+@derive(std.Json)
+pub struct Red {
+    pub intentos: u64
+    pub espera_s: i64
+    pub conexion_max_s: i64
+    pub peticion_max_s: i64
+    pub agente: str
+}
+
 /// La peticion no obtuvo respuesta: sin red, DNS, tiempo agotado o `curl` ausente.
 pub struct SinRespuesta {
     pub detalle: str
@@ -13,19 +23,20 @@ pub struct SinRespuesta {
 
 /// Peticiones GET. En los tests se reemplaza por respuestas fijas.
 pub shareable service Http default Http.Curl {
-    fn get(url: str) -> Respuesta fails { SinRespuesta };
+    fn get(url: str, red: Red) -> Respuesta fails { SinRespuesta };
 }
 
 /// Usa el `curl` del sistema (incluido en Windows 10/11): el TLS de Blood aun no esta auditado.
 pub layer Http.Curl: Http needs { std.sys.Process } {
-    fn get(url: str) -> Respuesta fails { SinRespuesta } {
+    fn get(url: str, red: Red) -> Respuesta fails { SinRespuesta } {
         let cmd = std.sys.command("curl")
         cmd.args = [
             "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https",
-            "--connect-timeout", "10", "--max-time", "40", "--user-agent", "Mozilla/5.0",
+            "--connect-timeout", "${red.conexion_max_s}", "--max-time", "${red.peticion_max_s}", "--user-agent", red.agente.clone(),
             "--write-out", r"\n%{http_code}", "--url", url.clone(),
         ]
-        cmd.timeout_ns = 60_000_000_000
+        // Margen para que curl alcance a informar su propio tiempo agotado.
+        cmd.timeout_ns = (red.peticion_max_s + 20).to_u64() * 1_000_000_000
         let out = std.sys.Process.run_status(cmd) catch {
             e => fail SinRespuesta { detalle: "no se pudo ejecutar curl: $e" }
         }
@@ -46,18 +57,18 @@ priv fn separar(salida: str) -> Option<Respuesta> {
     .Some(Respuesta { codigo, cuerpo })
 }
 
-/// GET con hasta `intentos` intentos; espera 1, 2, 4... segundos ante 429, 5xx o fallas de red.
-pub fn get_con_reintentos(url: str, intentos: u64) -> Respuesta needs { Http, std.sys.Clock } fails { SinRespuesta } {
-    let espera: i64 = 1
+/// GET con reintentos y espera creciente ante 429, 5xx o fallas de red.
+pub fn get_con_reintentos(url: str, red: Red) -> Respuesta needs { Http, std.sys.Clock } fails { SinRespuesta } {
+    let espera = red.espera_s
     let n: u64 = 1
-    while n < intentos {
-        let r = try Http.get(url)
+    while n < red.intentos {
+        let r = try Http.get(url, red)
         if r is .Ok(ok) && ok.codigo != 429 && ok.codigo < 500 { return ok.clone() }
         std.sys.Clock.sleep(std.time.seconds(espera))
         espera *= 2
         n += 1
     }
-    Http.get(url)?
+    Http.get(url, red)?
 }
 
 test "separa cuerpo y codigo" {

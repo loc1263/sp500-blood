@@ -13,8 +13,6 @@ pub struct ListaInvalida {
     pub detalle: str
 }
 
-pub const URL: str = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
-
 /// Lee el CSV de componentes. Los tickers quedan en formato Yahoo (`BRK.B` pasa a `BRK-B`).
 pub fn leer(texto: str) -> Vec<Accion> fails { ListaInvalida } {
     let opts = csv.Options.rfc4180()

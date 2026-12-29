@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['backend/bin/tarjetas', 'frontend/**', '.github/workflows/tarjetas.yml']
+    paths: ['backend/bin/tarjetas', 'frontend/**', 'config.json', '.github/workflows/tarjetas.yml']
 
 permissions:
   contents: read
@@ -36,12 +36,13 @@ jobs:
           sparse-checkout: |
             backend/bin/tarjetas
             frontend/
+            config.json
           sparse-checkout-cone-mode: false
       # Si falla, no se publica y queda en linea la pagina anterior.
       - name: Generar la pagina
         run: |
           chmod +x backend/bin/tarjetas
-          ./backend/bin/tarjetas --frontend frontend --salida output
+          ./backend/bin/tarjetas
       - uses: actions/upload-pages-artifact@v5
         with:
           path: output

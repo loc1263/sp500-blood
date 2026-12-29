@@ -8,6 +8,7 @@ Baja los precios del dia de las acciones del S&P 500 y genera una pagina HTML es
 |---|---|
 | `backend/` | programa en Blood: baja los precios, dibuja los graficos y arma la pagina |
 | `backend/bin/` | programa compilado; `tarjetas` (Linux) es el que usa GitHub Actions |
+| `config.json` | parametros: fuentes, periodos, red, grafico, colores y nombres de sectores |
 | `frontend/` | plantilla HTML, estilos y JavaScript |
 | `output/` | pagina generada (`index.html`); no se sube a Git |
 | `docs/` | guias |

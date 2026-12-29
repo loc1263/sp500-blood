@@ -1,12 +1,30 @@
 # Cambiar el codigo o el diseno
 
+## Parametros (`config.json`)
+
+El programa lo lee al ejecutarse: no hay que recompilar.
+
+| Seccion | Contenido |
+|---|---|
+| `salida`, `frontend`, `lista` | carpetas y direccion de la lista de acciones |
+| `precios` | direccion, tickers por peticion (maximo 20), descargas simultaneas y porcentaje minimo de acciones con datos |
+| `red` | intentos, espera inicial y tiempos maximos en segundos, agente |
+| `hoy` | rango e intervalo de la vista del dia |
+| `semana` | dias corridos del periodo largo, rango e intervalo de Yahoo, apertura (minutos desde medianoche) y duracion de la sesion |
+| `grafico` | medidas del grafico |
+| `pagina` | acciones por sector, minutos entre recargas y formato de fecha |
+| `colores` | variables CSS: `alza` se usa como `var(--alza)` |
+| `sectores` | nombre en espanol de cada sector |
+
+Si aumentas `semana.dias`, aumenta tambien `semana.rango` (por ejemplo, 30 dias con `1mo`). El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no permite leerlo de otro archivo.
+
 ## Diseno (`frontend/`)
 
 | Archivo | Contenido |
 |---|---|
 | `plantilla.html` | estructura y textos de la pagina |
-| `estilos.css` | colores, tamanos y distribucion |
-| `app.js` | buscador, filtros, orden, vista de 4 por sector y recarga automatica |
+| `estilos.css` | tamanos y distribucion |
+| `app.js` | buscador, filtros, orden, vista de 4 por sector, periodo (hoy o 7 dias) y recarga automatica |
 
 El programa lee estos archivos al ejecutarse y los une en `output/index.html`: no hay que recompilar. Las marcas como `{{tarjetas}}` se reemplazan por los datos y deben mantenerse.
 
@@ -17,6 +35,7 @@ El HTML de cada tarjeta y su grafico se generan en `backend/main.blood` (funcion
 | Archivo | Contenido |
 |---|---|
 | `main.blood` | descarga de precios, graficos y pagina |
+| `configuracion.blood` | lectura y validacion de `config.json` |
 | `componentes.blood` | lista de acciones del indice |
 | `http.blood` | peticiones con `curl` y reintentos |
 
@@ -38,6 +57,7 @@ BLOOD_CPU=generic blood build --target x86_64-linux-musl -o bin/tarjetas
 
 | Opcion | Uso | Defecto |
 |---|---|---|
-| `-o`, `--salida` | carpeta donde se escribe `index.html` | `output` |
-| `-f`, `--frontend` | carpeta con la plantilla, los estilos y el codigo | `frontend` |
-| `-p`, `--paralelo` | descargas simultaneas (1 a 16) | 4 |
+| `-c`, `--config` | archivo de parametros | `config.json` |
+| `-o`, `--salida` | carpeta donde se escribe `index.html` | la de `config.json` |
+| `-f`, `--frontend` | carpeta con la plantilla, los estilos y el codigo | la de `config.json` |
+| `-p`, `--paralelo` | descargas simultaneas (1 a 16) | la de `config.json` |

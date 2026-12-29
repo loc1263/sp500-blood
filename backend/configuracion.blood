@@ -1,0 +1,98 @@
+/// Lee y valida config.json, que reune los parametros del programa y de la pagina.
+/// Autor: Luis Oyanader C + Claude
+/// Fecha: 2026-12-29
+namespace sp500.configuracion
+
+@derive(std.Json)
+pub struct Config {
+    pub salida: str
+    pub frontend: str
+    pub lista: str
+    pub precios: Precios
+    pub red: sp500.http.Red
+    pub hoy: Hoy
+    pub semana: Semana
+    pub grafico: Grafico
+    pub pagina: Pagina
+    pub colores: Map<str, str>
+    pub sectores: Map<str, str>
+}
+
+@derive(std.Json)
+pub struct Precios {
+    pub url: str
+    pub por_lote: u64
+    pub paralelo: u64
+    pub minimo_pct: u64
+}
+
+@derive(std.Json)
+pub struct Hoy {
+    pub rango: str
+    pub intervalo: str
+}
+
+@derive(std.Json)
+pub struct Semana {
+    pub dias: i64
+    pub rango: str
+    pub intervalo: str
+    pub apertura_min: i64
+    pub duracion_min: i64
+}
+
+@derive(std.Json)
+pub struct Grafico {
+    pub ancho: f64
+    pub alto: f64
+    pub margen: f64
+    pub radio: f64
+}
+
+@derive(std.Json)
+pub struct Pagina {
+    pub por_sector: u64
+    pub recarga_min: u64
+    pub formato_fecha: str
+}
+
+pub struct ConfigInvalida {
+    pub detalle: str
+}
+
+pub fn leer(texto: str) -> Config fails { ConfigInvalida } {
+    let c = std.json.decode<Config>(texto) catch {
+        e => fail ConfigInvalida { detalle: "$e" }
+    }
+    validar(c)?
+    c
+}
+
+/// Rechaza valores que producirian divisiones por cero, bucles o graficos vacios.
+pub fn validar(c: Config) fails { ConfigInvalida } {
+    exigir(c.precios.por_lote >= 1 && c.precios.por_lote <= 20, "precios.por_lote debe estar entre 1 y 20 (limite de Yahoo)")?
+    exigir(c.precios.paralelo >= 1 && c.precios.paralelo <= 16, "precios.paralelo debe estar entre 1 y 16")?
+    exigir(c.precios.minimo_pct >= 1 && c.precios.minimo_pct <= 100, "precios.minimo_pct debe estar entre 1 y 100")?
+    exigir(c.red.intentos >= 1 && c.red.intentos <= 10, "red.intentos debe estar entre 1 y 10")?
+    exigir(c.red.espera_s >= 0 && c.red.espera_s <= 60, "red.espera_s debe estar entre 0 y 60")?
+    exigir(c.red.conexion_max_s >= 1 && c.red.peticion_max_s >= 1 && c.red.peticion_max_s <= 600, "los tiempos maximos de red deben estar entre 1 y 600")?
+    exigir(c.semana.dias >= 1, "semana.dias debe ser al menos 1")?
+    exigir(c.semana.apertura_min >= 0 && c.semana.duracion_min >= 1, "semana.apertura_min y semana.duracion_min no son validos")?
+    let g = c.grafico
+    exigir(g.margen >= 0.0 && g.radio >= 0.0 && g.ancho > 2.0 * g.margen && g.alto > 2.0 * g.margen, "grafico: el margen no cabe en el ancho o el alto")?
+    exigir(c.pagina.por_sector >= 1 && c.pagina.recarga_min >= 1, "pagina.por_sector y pagina.recarga_min deben ser al menos 1")?
+}
+
+priv fn exigir(ok: bool, detalle: str) fails { ConfigInvalida } {
+    if !ok { fail ConfigInvalida { detalle: detalle.clone() } }
+}
+
+pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"hoy":{"rango":"1d","intervalo":"5m"},"semana":{"dias":7,"rango":"5d","intervalo":"30m","apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"fondo":"negro"},"sectores":{"Energy":"Energía"}}"#
+
+test "lee la configuracion y rechaza valores invalidos" {
+    let c = leer(EJEMPLO)?
+    assert c.precios.por_lote == 20
+    assert c.grafico.ancho == 200.0
+    assert (try leer("{}")).is_err()
+    assert (try leer(EJEMPLO.replace("\"por_lote\":20", "\"por_lote\":0"))).is_err()
+}

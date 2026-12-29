@@ -7,20 +7,22 @@
 <title>S&amp;P 500 hoy</title>
 <link rel="icon" href="data:,">
 <style>
+{{colores}}
 {{estilos}}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute;width:0" aria-hidden="true"><defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#00a876" stop-opacity=".55"/><stop offset="1" stop-color="#00a876" stop-opacity=".12"/></linearGradient><linearGradient id="j" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff4a4e" stop-opacity=".12"/><stop offset="1" stop-color="#ff4a4e" stop-opacity=".55"/></linearGradient></defs></svg>
+<svg width="0" height="0" style="position:absolute;width:0" aria-hidden="true"><defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-alza)" stop-opacity=".55"/><stop offset="1" style="stop-color:var(--linea-alza)" stop-opacity=".12"/></linearGradient><linearGradient id="j" x1="0" y1="0" x2="0" y2="1"><stop style="stop-color:var(--linea-baja)" stop-opacity=".12"/><stop offset="1" style="stop-color:var(--linea-baja)" stop-opacity=".55"/></linearGradient></defs></svg>
 <header>
-<h1>S&amp;P 500</h1>
+<div class="cabeza"><h1>S&amp;P 500</h1>
+<div id="periodo" role="group" aria-label="Período"><button type="button" data-p="d" aria-pressed="true">Hoy</button><button type="button" data-p="w" aria-pressed="false">{{dias}} días</button></div></div>
 <p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.</p>
-<p class="cuenta"><span class="sube">{{suben}} suben</span> <span class="baja">{{bajan}} bajan</span> <span>{{iguales}} sin cambio</span></p>
-<div class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
+<p class="cuenta"><span class="sube"><b id="suben">{{suben}}</b> suben</span> <span class="baja"><b id="bajan">{{bajan}}</b> bajan</span> <span><b id="iguales">{{iguales}}</b> sin cambio</span></p>
+<div id="barra" class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
 </header>
 <form id="filtros" role="search">
 <input id="buscar" type="search" placeholder="Buscar acción" aria-label="Buscar acción" autocomplete="off">
-<button id="grupos" type="button" aria-pressed="false">4 por sector</button>
+<button id="grupos" type="button" aria-pressed="false">{{por_sector}} por sector</button>
 <select id="sector" aria-label="Sector"><option value="">Todo sector</option>{{sectores}}</select>
 <select id="orden" aria-label="Orden"><option value="alza">Mayores alzas</option><option value="baja">Mayores bajas</option><option value="az">Ticker A-Z</option></select>
 </form>
@@ -29,7 +31,7 @@
 <div id="sectores" hidden></div>
 <p id="vacio" hidden>Ninguna acción coincide con la búsqueda.</p>
 <footer>
-<p>Precios en dólares, de Yahoo Finance. La línea punteada marca el cierre anterior.</p>
+<p>Precios en dólares, de Yahoo Finance. La línea punteada marca <span class="d">el cierre anterior</span><span class="w">el cierre de hace {{dias}} días</span>.</p>
 {{faltan}}</footer>
 <script>
 {{app}}</script>

@@ -1,0 +1,71 @@
+{
+  "salida": "output",
+  "frontend": "frontend",
+  "lista": "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv",
+  "precios": {
+    "url": "https://query1.finance.yahoo.com/v7/finance/spark",
+    "por_lote": 20,
+    "paralelo": 4,
+    "minimo_pct": 90
+  },
+  "red": {
+    "intentos": 4,
+    "espera_s": 1,
+    "conexion_max_s": 10,
+    "peticion_max_s": 40,
+    "agente": "Mozilla/5.0"
+  },
+  "hoy": {
+    "rango": "1d",
+    "intervalo": "5m"
+  },
+  "semana": {
+    "dias": 7,
+    "rango": "5d",
+    "intervalo": "30m",
+    "apertura_min": 570,
+    "duracion_min": 390
+  },
+  "grafico": {
+    "ancho": 200,
+    "alto": 64,
+    "margen": 5,
+    "radio": 4
+  },
+  "pagina": {
+    "por_sector": 4,
+    "recarga_min": 5,
+    "formato_fecha": "es-CL"
+  },
+  "colores": {
+    "fondo": "#000",
+    "panel": "#14171c",
+    "borde": "#22272e",
+    "borde-control": "#343b43",
+    "texto": "#e6e8ea",
+    "texto-suave": "#9aa4ae",
+    "acento": "#6cb2ff",
+    "alza": "#1fc48f",
+    "baja": "#ff6b6e",
+    "etiqueta-texto": "#fff",
+    "etiqueta-alza": "#00805a",
+    "etiqueta-baja": "#d5343a",
+    "etiqueta-igual": "#4a535d",
+    "linea-alza": "#00a876",
+    "linea-baja": "#ff4a4e",
+    "linea-cierre": "#66707a"
+  },
+  "sectores": {
+    "Communication Services": "Comunicaciones",
+    "Consumer Discretionary": "Consumo discrecional",
+    "Consumer Staples": "Consumo básico",
+    "Energy": "Energía",
+    "Financials": "Finanzas",
+    "Health Care": "Salud",
+    "Industrials": "Industria",
+    "Information Technology": "Tecnología",
+    "Materials": "Materiales",
+    "Real Estate": "Bienes raíces",
+    "Utilities": "Servicios públicos"
+  }
+}
