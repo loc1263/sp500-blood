@@ -1,0 +1,68 @@
+namespace sp500.http
+
+/// Respuesta HTTP: `codigo` es el estado (200, 404, 429...).
+pub struct Respuesta {
+    pub codigo: u64
+    pub cuerpo: str
+}
+
+/// La peticion no obtuvo respuesta: sin red, DNS, tiempo agotado o `curl` ausente.
+pub struct SinRespuesta {
+    pub detalle: str
+}
+
+/// Peticiones GET. En los tests se reemplaza por respuestas fijas.
+pub shareable service Http default Http.Curl {
+    fn get(url: str) -> Respuesta fails { SinRespuesta };
+}
+
+/// Usa el `curl` del sistema (incluido en Windows 10/11): el TLS de Blood aun no esta auditado.
+pub layer Http.Curl: Http needs { std.sys.Process } {
+    fn get(url: str) -> Respuesta fails { SinRespuesta } {
+        let cmd = std.sys.command("curl")
+        cmd.args = [
+            "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "10", "--max-time", "40", "--user-agent", "Mozilla/5.0",
+            "--write-out", r"\n%{http_code}", "--url", url.clone(),
+        ]
+        cmd.timeout_ns = 60_000_000_000
+        let out = std.sys.Process.run_status(cmd) catch {
+            e => fail SinRespuesta { detalle: "no se pudo ejecutar curl: $e" }
+        }
+        if out.status != std.sys.Exit.Code(0) {
+            fail SinRespuesta { detalle: out.stderr.trim() }
+        }
+        separar(out.stdout) ?? fail SinRespuesta { detalle: "respuesta de curl inesperada" }
+    }
+}
+
+/// Separa el cuerpo del codigo HTTP que `curl` agrega en la ultima linea.
+priv fn separar(salida: str) -> Option<Respuesta> {
+    let i = salida.len()
+    while i > 0 && salida.byte(i - 1) != '\n' { i -= 1 }
+    if i == 0 { return .None }
+    let codigo = std.num.parse_u64(salida[i..]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let cuerpo: str = salida[..i - 1].clone()
+    .Some(Respuesta { codigo, cuerpo })
+}
+
+/// GET con hasta `intentos` intentos; espera 1, 2, 4... segundos ante 429, 5xx o fallas de red.
+pub fn get_con_reintentos(url: str, intentos: u64) -> Respuesta needs { Http, std.sys.Clock } fails { SinRespuesta } {
+    let espera: i64 = 1
+    let n: u64 = 1
+    while n < intentos {
+        let r = try Http.get(url)
+        if r is .Ok(ok) && ok.codigo != 429 && ok.codigo < 500 { return ok.clone() }
+        std.sys.Clock.sleep(std.time.seconds(espera))
+        espera *= 2
+        n += 1
+    }
+    Http.get(url)?
+}
+
+test "separa cuerpo y codigo" {
+    let .Some(r) = separar("{}\nx\n200") else { fail std.NotFound {} }
+    assert r.codigo == 200
+    assert r.cuerpo == "{}\nx"
+    assert separar("sin codigo") is .None
+}

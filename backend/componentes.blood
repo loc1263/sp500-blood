@@ -1,0 +1,74 @@
+namespace sp500.componentes
+
+/// Una empresa del indice.
+pub struct Accion {
+    pub ticker: str
+    pub nombre: str
+    pub sector: str
+    pub industria: str
+}
+
+/// La lista descargada no tiene el formato esperado.
+pub struct ListaInvalida {
+    pub detalle: str
+}
+
+pub const URL: str = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
+
+/// Lee el CSV de componentes. Los tickers quedan en formato Yahoo (`BRK.B` pasa a `BRK-B`).
+pub fn leer(texto: str) -> Vec<Accion> fails { ListaInvalida } {
+    let opts = csv.Options.rfc4180()
+    let datos = std.bytes.of_str(texto)
+    let cur = csv.Cursor.new(csv.bom_len(datos), 1)
+    let rec = csv.OwnedRecord.new()
+    let acciones: Vec<Accion> = []
+    let primera = true
+    while leer_fila(mut cur, datos, opts, mut rec)? {
+        if primera {
+            primera = false
+            if rec.len() < 4 || campo(rec, 0) != "Symbol" || campo(rec, 2) != "GICS Sector" {
+                fail ListaInvalida { detalle: "encabezado inesperado" }
+            }
+            continue
+        }
+        if rec.len() < 4 { continue }
+        let ticker = campo(rec, 0).replace(".", "-")
+        // El ticker va en una URL: solo se aceptan letras, digitos y guion.
+        if !ticker_valido(ticker) { fail ListaInvalida { detalle: "ticker invalido: $ticker" } }
+        acciones.push(Accion { ticker, nombre: campo(rec, 1), sector: campo(rec, 2), industria: campo(rec, 3) })
+    }
+    if acciones.is_empty() { fail ListaInvalida { detalle: "lista vacia" } }
+    acciones
+}
+
+priv fn leer_fila(mut cur: csv.Cursor, datos: [u8], opts: csv.Options, mut rec: csv.OwnedRecord) -> bool fails { ListaInvalida } {
+    let fila = cur.next_record(datos, opts, mut rec) catch {
+        e => fail ListaInvalida { detalle: "CSV mal formado: $e" }
+    }
+    fila is .Some(_)
+}
+
+priv fn campo(rec: csv.OwnedRecord, i: u64) -> str {
+    std.text.from_utf8_lossy(rec.field(i)).trim()
+}
+
+priv fn ticker_valido(t: str) -> bool {
+    if t.is_empty() || t.len() > 12 { return false }
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') { return false }
+    }
+    true
+}
+
+test "lee comillas y convierte tickers" {
+    let xs = leer("Symbol,Security,GICS Sector,GICS Sub-Industry,HQ\nBRK.B,Berkshire,Financials,Multi,\"Omaha, NE\"\nT,\"AT&T, Inc.\",Comm,Telecom,x\n")?
+    assert xs.len() == 2
+    assert xs[0].ticker == "BRK-B"
+    assert xs[1].nombre == "AT&T, Inc."
+}
+
+test "rechaza listas inesperadas" {
+    assert (try leer("<html></html>")).is_err()
+    assert (try leer("Symbol,Security,GICS Sector,GICS Sub-Industry\n../x,a,b,c\n")).is_err()
+}

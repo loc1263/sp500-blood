@@ -1,0 +1,45 @@
+name: Tarjetas S&P 500
+
+on:
+  schedule:
+    # Cada 15 minutos, de lunes a viernes, 13:07 a 21:52 UTC.
+    # Cubre la sesion de Nueva York en horario de verano y de invierno.
+    - cron: '7,22,37,52 13-21 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['backend/bin/tarjetas', 'frontend/**', '.github/workflows/tarjetas.yml']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            backend/bin/tarjetas
+            frontend/
+          sparse-checkout-cone-mode: false
+      # Si falla, no se publica y queda en linea la pagina anterior.
+      - name: Generar la pagina
+        run: |
+          chmod +x backend/bin/tarjetas
+          ./backend/bin/tarjetas --frontend frontend --salida output
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: output
+      - id: deploy
+        uses: actions/deploy-pages@v5
