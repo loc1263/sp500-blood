@@ -2,10 +2,10 @@ name: Tarjetas S&P 500
 
 on:
   schedule:
-    # Cada 15 minutos de 8:30 a 17:00, hora de Nueva York, de lunes a viernes.
-    - cron: '30,45 8 * * 1-5'
+    # Cada 10 minutos de 8:30 a 17:00, hora de Nueva York, de lunes a viernes.
+    - cron: '30,40,50 8 * * 1-5'
       timezone: America/New_York
-    - cron: '0,15,30,45 9-16 * * 1-5'
+    - cron: '0,10,20,30,40,50 9-16 * * 1-5'
       timezone: America/New_York
     - cron: '0 17 * * 1-5'
       timezone: America/New_York

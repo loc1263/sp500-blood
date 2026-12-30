@@ -52,7 +52,7 @@
       "zona": "America/New_York",
       "desde_min": 510,
       "hasta_min": 1020,
-      "cada_min": 15
+      "cada_min": 10
     }
   },
   "colores": {
