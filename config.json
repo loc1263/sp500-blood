@@ -49,10 +49,10 @@
     "recarga_min": 5,
     "formato_fecha": "es-CL",
     "horario": {
-      "zona": "America/New_York",
-      "desde_min": 510,
-      "hasta_min": 1020,
-      "cada_min": 10
+      "zona": "America/Santiago",
+      "desde_min": 480,
+      "hasta_min": 1140,
+      "cada_min": 15
     }
   },
   "colores": {

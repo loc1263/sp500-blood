@@ -1,6 +1,6 @@
 # Publicar en GitHub Pages
 
-`.github/workflows/tarjetas.yml` actualiza la pagina cada 10 minutos de 8:30 a 17:00, hora de Nueva York, de lunes a viernes.
+`.github/workflows/tarjetas.yml` actualiza la pagina cada 15 minutos de 8:00 a 19:00, hora de Chile, de lunes a viernes.
 
 1. Sube la carpeta del proyecto a un repositorio de GitHub, rama `main`.
 2. En Settings > Pages > Source, elige **GitHub Actions**.

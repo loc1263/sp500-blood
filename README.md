@@ -12,7 +12,7 @@ Baja los precios del dia de las acciones del S&P 500 y genera una pagina HTML es
 | `frontend/` | plantilla HTML, estilos y JavaScript |
 | `output/` | pagina generada (`index.html`); no se sube a Git |
 | `docs/` | guias |
-| `.github/workflows/` | actualizacion cada 10 minutos |
+| `.github/workflows/` | actualizacion cada 15 minutos |
 
 ## Uso en Windows
 

@@ -2,13 +2,11 @@ name: Tarjetas S&P 500
 
 on:
   schedule:
-    # Cada 10 minutos de 8:30 a 17:00, hora de Nueva York, de lunes a viernes.
-    - cron: '30,40,50 8 * * 1-5'
-      timezone: America/New_York
-    - cron: '0,10,20,30,40,50 9-16 * * 1-5'
-      timezone: America/New_York
-    - cron: '0 17 * * 1-5'
-      timezone: America/New_York
+    # Cada 15 minutos de 8:00 a 19:00, hora de Chile, de lunes a viernes.
+    - cron: '0,15,30,45 8-18 * * 1-5'
+      timezone: America/Santiago
+    - cron: '0 19 * * 1-5'
+      timezone: America/Santiago
   workflow_dispatch:
   push:
     branches: [main]
