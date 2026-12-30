@@ -98,5 +98,24 @@ tema.addEventListener('click', () => {
 });
 $('filtros').addEventListener('input', aplicar);
 $('filtros').addEventListener('submit', e => { e.preventDefault(); buscar.blur(); });
-hora.textContent = new Date(hora.dataset.t * 1000).toLocaleString(CONFIG.formato_fecha, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+const fecha = d => d.toLocaleString(CONFIG.formato_fecha, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+hora.textContent = fecha(new Date(hora.dataset.t * 1000));
+const { zona, desde_min, hasta_min, cada_min } = CONFIG.horario;
+const enZona = new Intl.DateTimeFormat('en-US', { timeZone: zona, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function proxima(ahora) {
+  const paso = cada_min * 60000;
+  // Cuatro dias cubren el fin de semana.
+  for (let t = (Math.floor(ahora / paso) + 1) * paso; t < ahora + 4 * 86400000; t += paso) {
+    const p = Object.fromEntries(enZona.formatToParts(t).map(x => [x.type, x.value]));
+    const min = p.hour * 60 + +p.minute;
+    if (p.weekday !== 'Sat' && p.weekday !== 'Sun' && min >= desde_min && min <= hasta_min) return new Date(t);
+  }
+}
+function anunciar() {
+  const d = proxima(Date.now());
+  $('proxima').hidden = !d;
+  if (d) $('proxima').querySelector('time').textContent = fecha(d);
+}
+anunciar();
+setInterval(anunciar, 30000);
 setInterval(() => { if (document.visibilityState === 'visible') location.reload(); }, CONFIG.recarga_min * 60 * 1000);

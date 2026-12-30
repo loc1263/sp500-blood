@@ -23,7 +23,7 @@ try {
 <div class="cabeza"><h1>S&amp;P 500</h1>
 <div class="controles"><div id="periodo" role="group" aria-label="Período">{{periodos}}</div>
 <button id="tema" type="button" aria-label="Tema oscuro" title="Cambiar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z"/></svg></button></div></div>
-<p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.</p>
+<p>Sesión del {{sesion}}. Actualizado <time id="hora" data-t="{{segundos}}">{{hora}} UTC</time>.<span id="proxima" hidden> Próxima ejecución programada: <time></time>.</span></p>
 <p class="cuenta"><span class="sube"><b id="suben">{{suben}}</b> suben</span> <span class="baja"><b id="bajan">{{bajan}}</b> bajan</span> <span><b id="iguales">{{iguales}}</b> sin cambio</span></p>
 <div id="barra" class="barra" aria-hidden="true"><i class="sube" style="flex-grow:{{suben}}"></i><i class="baja" style="flex-grow:{{bajan}}"></i><i style="flex-grow:{{iguales}}"></i></div>
 </header>

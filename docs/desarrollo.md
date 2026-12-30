@@ -12,7 +12,7 @@ El programa lo lee al ejecutarse: no hay que recompilar.
 | `periodos` | botones de la pagina, en orden; el primero es la sesion del dia (`dias: 0`) |
 | `sesion` | apertura (minutos desde medianoche) y duracion de la sesion |
 | `grafico` | medidas del grafico |
-| `pagina` | tema inicial (`claro` u `oscuro`), acciones por sector, minutos entre recargas y formato de fecha |
+| `pagina` | tema inicial (`claro` u `oscuro`), acciones por sector, minutos entre recargas, formato de fecha y `horario` de la proxima ejecucion |
 | `colores` | variables CSS de los temas `claro` y `oscuro`, con los mismos nombres: `alza` se usa como `var(--alza)` |
 | `sectores` | nombre en espanol de cada sector |
 
@@ -24,7 +24,7 @@ Para agregar un periodo basta otra entrada en `periodos`. `rango` e `intervalo` 
 
 Cada periodo suma una o dos peticiones por lote y peso a la pagina.
 
-El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no permite leerlo de otro archivo.
+El horario de actualizacion esta en `.github/workflows/tarjetas.yml`: GitHub no permite leerlo de otro archivo. Si cambias ese horario, cambia tambien `pagina.horario` en `config.json`, que la pagina usa para anunciar la proxima ejecucion.
 
 ## Diseno (`frontend/`)
 

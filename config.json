@@ -47,7 +47,13 @@
     "tema": "claro",
     "por_sector": 4,
     "recarga_min": 5,
-    "formato_fecha": "es-CL"
+    "formato_fecha": "es-CL",
+    "horario": {
+      "zona": "America/New_York",
+      "desde_min": 510,
+      "hasta_min": 1020,
+      "cada_min": 15
+    }
   },
   "colores": {
     "claro": {

@@ -65,6 +65,16 @@ pub struct Pagina {
     pub por_sector: u64
     pub recarga_min: u64
     pub formato_fecha: str
+    pub horario: Horario
+}
+
+/// Copia del horario del workflow, de lunes a viernes; los minutos se cuentan desde medianoche en `zona`.
+@derive(std.Json)
+pub struct Horario {
+    pub zona: str
+    pub desde_min: u64
+    pub hasta_min: u64
+    pub cada_min: u64
 }
 
 pub struct ConfigInvalida {
@@ -102,13 +112,16 @@ pub fn validar(c: Config) fails { ConfigInvalida } {
         exigir(c.colores.oscuro.contains(nombre), "colores: falta $nombre en el tema oscuro")?
     }
     exigir(c.pagina.por_sector >= 1 && c.pagina.recarga_min >= 1, "pagina.por_sector y pagina.recarga_min deben ser al menos 1")?
+    let h = c.pagina.horario
+    exigir(h.cada_min >= 1 && h.cada_min <= 60 && 60 % h.cada_min == 0, "pagina.horario.cada_min debe dividir a 60")?
+    exigir(h.desde_min <= h.hasta_min && h.hasta_min < 1440 && h.desde_min % h.cada_min == 0, "pagina.horario: desde_min y hasta_min no son validos")?
 }
 
 priv fn exigir(ok: bool, detalle: str) fails { ConfigInvalida } {
     if !ok { fail ConfigInvalida { detalle: detalle.clone() } }
 }
 
-pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"periodos":[{"id":"hoy","nombre":"Hoy","referencia":"ayer","dias":0,"rango":"1d","intervalo":"5m"},{"id":"7d","nombre":"7 días","referencia":"hace 7","dias":7,"rango":"5d","intervalo":"30m"}],"sesion":{"apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"tema":"claro","por_sector":4,"recarga_min":5,"formato_fecha":"es-CL"},"colores":{"claro":{"fondo":"blanco"},"oscuro":{"fondo":"negro"}},"sectores":{"Energy":"Energía"}}"#
+pub const EJEMPLO: str = r#"{"salida":"s","frontend":"f","lista":"https://lista","precios":{"url":"https://precios","por_lote":20,"paralelo":1,"minimo_pct":90},"red":{"intentos":1,"espera_s":0,"conexion_max_s":10,"peticion_max_s":40,"agente":"x"},"periodos":[{"id":"hoy","nombre":"Hoy","referencia":"ayer","dias":0,"rango":"1d","intervalo":"5m"},{"id":"7d","nombre":"7 días","referencia":"hace 7","dias":7,"rango":"5d","intervalo":"30m"}],"sesion":{"apertura_min":570,"duracion_min":390},"grafico":{"ancho":200,"alto":64,"margen":5,"radio":4},"pagina":{"tema":"claro","por_sector":4,"recarga_min":5,"formato_fecha":"es-CL","horario":{"zona":"America/New_York","desde_min":510,"hasta_min":1020,"cada_min":15}},"colores":{"claro":{"fondo":"blanco"},"oscuro":{"fondo":"negro"}},"sectores":{"Energy":"Energía"}}"#
 
 test "lee la configuracion y rechaza valores invalidos" {
     let c = leer(EJEMPLO)?
@@ -120,4 +133,6 @@ test "lee la configuracion y rechaza valores invalidos" {
     assert (try leer(EJEMPLO.replace("{\"fondo\":\"negro\"}", "{\"panel\":\"negro\"}"))).is_err()
     assert (try leer(EJEMPLO.replace("\"id\":\"7d\"", "\"id\":\"hoy\""))).is_err()
     assert (try leer(EJEMPLO.replace("\"dias\":0", "\"dias\":1"))).is_err()
+    assert (try leer(EJEMPLO.replace("\"cada_min\":15", "\"cada_min\":0"))).is_err()
+    assert (try leer(EJEMPLO.replace("\"desde_min\":510", "\"desde_min\":1030"))).is_err()
 }
