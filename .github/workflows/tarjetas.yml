@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.reintento.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       # Solo se compila cuando cambia el codigo; las demas ejecuciones reutilizan el binario.
@@ -76,5 +76,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: output
+      # La API de GitHub a veces tarda en listar el artefacto recien subido.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Esperar antes de reintentar
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: reintento
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
